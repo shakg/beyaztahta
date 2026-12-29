@@ -1,4 +1,4 @@
-import type { Cell, Rect } from "./board";
+import type { Cell, Field, Rect } from "./board";
 
 // People write smaller as a space fills up. These are the sizes they go through;
 // past the last one, the space is full.
@@ -94,4 +94,18 @@ export function layout(cell: Cell, r: Rect, withTitle = false): Layout {
   text.size = size ?? TEXT_SIZES[TEXT_SIZES.length - 1];
   if (body && size === undefined) fits = false;
   return { title, text, underline, fits };
+}
+
+/** Which writing in a cell is at a point on the board, if any. */
+export function inkAt(cell: Cell, r: Rect, x: number, y: number): Field | undefined {
+  const l = layout(cell, r);
+  if (cell.title && x >= l.title.x && x <= l.title.x + l.underline && y >= l.title.y && y <= l.title.y + l.title.h) {
+    return "title";
+  }
+  if (!cell.text) return undefined;
+  const { x: left, y: top, w, size } = l.text;
+  const { text } = cell.text;
+  const on =
+    x >= left && x <= left + Math.min(w, measure(text, size, null)) && y >= top && y <= top + measure(text, size, w);
+  return on ? "text" : undefined;
 }

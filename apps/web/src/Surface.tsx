@@ -69,7 +69,7 @@ const Space = memo(
       <div>
         {(cell.title || field === "title") && (
           <div className="block title" style={place(l.title)}>
-            {cell.title && <Writing {...cell.title} size={l.title.size} seed={`${cell.id}t`} />}
+            {cell.title && <Writing text={cell.title.text} color={cell.title.color} size={l.title.size} seed={`${cell.id}t`} />}
             {cell.title && (
               <svg className="underline" aria-hidden="true">
                 <path className={cell.title.color} d={stroke(cell.id, "h", 2, 8, l.underline, 4)} />
@@ -79,7 +79,7 @@ const Space = memo(
           </div>
         )}
         <div className="block" style={place(l.text)}>
-          {cell.text && <Writing {...cell.text} size={l.text.size} seed={cell.id} />}
+          {cell.text && <Writing text={cell.text.text} color={cell.text.color} size={l.text.size} seed={cell.id} />}
           {field === "text" && editor?.(l.text)}
         </div>
       </div>

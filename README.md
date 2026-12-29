@@ -72,6 +72,7 @@ docker compose exec whiteb /whiteb delete-user someone@example.com
 - Click a space to write in it. The text starts at its top left.
 - Right-click a space to add a row, a column or a title, to erase its writing, or to delete it. On a phone, tap to write and press and hold for the menu.
 - **Add row** draws a line from top to bottom, **Add column** from left to right. To swap them, change `LINE_FOR` in `apps/web/src/Board.tsx`.
+- Rest the mouse on some writing for 3 seconds to see who wrote it. The right-click menu says so too, which is the way on a phone. People who can only view press and hold instead.
 - Drag a space, by its corner grip or any empty part, onto the side of another space to move it there. Drop it in the middle to swap the two.
 - Drag a line to resize the spaces beside it. Click it to erase it and join the two sides.
 - Deleting a row, a column or a line asks first, and can be undone right after.

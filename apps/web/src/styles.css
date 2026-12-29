@@ -358,6 +358,35 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.menu .about {
+  max-width: 260px;
+  margin: 5px 0 0;
+  padding: 8px 10px 5px;
+  border-top: 1px solid #ffffff2e;
+  color: #c3cacd;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.menu.low .about {
+  max-width: none;
+  font-size: 15px;
+}
+.author {
+  position: absolute;
+  z-index: 5;
+  width: max-content;
+  max-width: min(300px, calc(100% - 16px));
+  padding: 7px 11px;
+  border-radius: 7px;
+  background: var(--graphite);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 14px #1b2a2c66;
+  pointer-events: none;
+}
 @keyframes rise {
   from {
     transform: translateY(24px);
