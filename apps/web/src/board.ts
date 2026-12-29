@@ -1,0 +1,113 @@
+// The shape of a board. Units are millimetres of a real 200 x 100 cm whiteboard.
+// The limits mirror apps/server/doc.go.
+
+export const W = 2000;
+export const H = 1000;
+export const MIN_W = 220;
+export const MIN_H = 140;
+export const MAX_TITLE = 60;
+export const MAX_TEXT = 1500;
+
+export type Color = "black" | "blue" | "red" | "green";
+export type Dir = "v" | "h";
+export type Field = "title" | "text";
+
+export const COLORS: Color[] = ["black", "blue", "red", "green"];
+
+export interface Ink {
+  text: string;
+  color: Color;
+}
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export interface Cell {
+  id: string;
+  dir?: undefined;
+  title?: Ink;
+  text?: Ink;
+}
+export interface Line {
+  id: string;
+  dir: Dir;
+  pos: number;
+  color: Color;
+  a: Node;
+  b: Node;
+}
+export type Node = Cell | Line;
+
+export interface Doc {
+  root: Node;
+  smudges: (Rect & { color: Color })[];
+}
+
+export interface Placed {
+  cells: { cell: Cell; rect: Rect }[];
+  lines: { line: Line; rect: Rect }[];
+}
+
+export const isEmpty = (c: Cell) => !c.title && !c.text;
+
+/** Works out where every cell and line sits on the board. */
+export function place(root: Node): Placed {
+  const out: Placed = { cells: [], lines: [] };
+  const walk = (n: Node, r: Rect) => {
+    if (!n.dir) {
+      out.cells.push({ cell: n, rect: r });
+      return;
+    }
+    out.lines.push({ line: n, rect: r });
+    if (n.dir === "v") {
+      walk(n.a, { ...r, w: n.pos - r.x });
+      walk(n.b, { ...r, x: n.pos, w: r.x + r.w - n.pos });
+    } else {
+      walk(n.a, { ...r, h: n.pos - r.y });
+      walk(n.b, { ...r, y: n.pos, h: r.y + r.h - n.pos });
+    }
+  };
+  walk(root, { x: 0, y: 0, w: W, h: H });
+  return out;
+}
+
+/** Returns a copy of the tree with one node replaced. */
+export function replace(n: Node, id: string, fn: (n: Node) => Node): Node {
+  if (n.id === id) return fn(n);
+  if (!n.dir) return n;
+  return { ...n, a: replace(n.a, id, fn), b: replace(n.b, id, fn) };
+}
+
+export function withInk(c: Cell, field: Field, ink: Ink): Cell {
+  return { ...c, [field]: ink.text.trim() ? ink : undefined };
+}
+
+export function canSplit(r: Rect, dir: Dir): boolean {
+  return dir === "v" ? r.w >= 2 * MIN_W : r.h >= 2 * MIN_H;
+}
+
+/** The part of a cell that keeps its writing after a split. */
+export function firstHalf(r: Rect, dir: Dir): Rect {
+  return dir === "v" ? { ...r, w: r.w / 2 } : { ...r, h: r.h / 2 };
+}
+
+/** How far a line can move before it would squeeze a neighbour. */
+export function range(line: Line, r: Rect): [number, number] {
+  const seen = (n: Node, acc: number, pick: (a: number, b: number) => number): number => {
+    if (!n.dir) return acc;
+    const here = n.dir === line.dir ? pick(acc, n.pos) : acc;
+    return seen(n.b, seen(n.a, here, pick), pick);
+  };
+  const [from, to, gap] = line.dir === "v" ? [r.x, r.x + r.w, MIN_W] : [r.y, r.y + r.h, MIN_H];
+  return [seen(line.a, from, Math.max) + gap, seen(line.b, to, Math.min) - gap];
+}
+
+/** Pulls a dragged line onto halves, thirds, quarters and the other lines. */
+export function snap(pos: number, dir: Dir, others: number[]): number {
+  const full = dir === "v" ? W : H;
+  const stops = [1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4].map((f) => f * full).concat(others);
+  const near = stops.reduce((a, b) => (Math.abs(b - pos) < Math.abs(a - pos) ? b : a));
+  return Math.round(Math.abs(near - pos) < 14 ? near : pos);
+}

@@ -1,0 +1,304 @@
+// Command server runs whiteb: sign-in, sharing, live boards and the web app.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/coder/websocket"
+)
+
+type Config struct {
+	Addr, PublicURL, DBPath, WebDir string
+	GoogleID, GoogleSecret          string
+	GoogleAuthURL, GoogleTokenURL   string
+	DevLogin                        bool
+}
+
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func loadConfig() (Config, error) {
+	c := Config{
+		Addr:           env("ADDR", ":8080"),
+		PublicURL:      strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/"),
+		DBPath:         env("DB_PATH", "whiteb.db"),
+		WebDir:         env("WEB_DIR", "../web/dist"),
+		GoogleID:       os.Getenv("GOOGLE_CLIENT_ID"),
+		GoogleSecret:   os.Getenv("GOOGLE_CLIENT_SECRET"),
+		GoogleAuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
+		GoogleTokenURL: "https://oauth2.googleapis.com/token",
+		DevLogin:       os.Getenv("DEV_LOGIN") == "true",
+	}
+	u, err := url.Parse(c.PublicURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return c, fmt.Errorf("PUBLIC_URL must look like https://board.example.com, got %q", c.PublicURL)
+	}
+	if (c.GoogleID == "") != (c.GoogleSecret == "") {
+		return c, errors.New("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither")
+	}
+	if c.DevLogin {
+		if ip := net.ParseIP(u.Hostname()); u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return c, errors.New("DEV_LOGIN lets anyone sign in as anyone, so it only works when PUBLIC_URL is on localhost")
+		}
+	}
+	return c, nil
+}
+
+type Server struct {
+	cfg   Config
+	store *Store
+	hub   *Hub
+}
+
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /auth/google", s.googleStart)
+	mux.HandleFunc("GET /auth/google/callback", s.googleCallback)
+	mux.HandleFunc("POST /auth/dev", s.devLogin)
+	mux.HandleFunc("POST /auth/logout", s.logout)
+
+	mux.HandleFunc("GET /api/session", s.session)
+	mux.HandleFunc("GET /api/boards/{id}", s.withBoard(false, s.getBoard))
+	mux.HandleFunc("PATCH /api/boards/{id}", s.withBoard(true, s.patchBoard))
+	mux.HandleFunc("PUT /api/boards/{id}/members", s.withBoard(true, s.putMember))
+	mux.HandleFunc("DELETE /api/boards/{id}/members/{email}", s.withBoard(true, s.deleteMember))
+	mux.HandleFunc("GET /api/boards/{id}/live", s.live)
+	mux.HandleFunc("/api/", http.NotFound)
+	mux.HandleFunc("/", s.static)
+
+	csrf := http.NewCrossOriginProtection()
+	if err := csrf.AddTrustedOrigin(s.cfg.PublicURL); err != nil {
+		log.Printf("trusted origin: %v", err)
+	}
+	return securityHeaders(csrf.Handler(mux))
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{"user": nil, "google": s.cfg.GoogleID != "", "dev": s.cfg.DevLogin}
+	u, err := s.user(r)
+	if err != nil && !errors.Is(err, errNotFound) {
+		serverError(w, err)
+		return
+	}
+	if err == nil {
+		boards, err := s.store.boards(u)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		out["user"], out["boards"] = u, boards
+	}
+	writeJSON(w, out)
+}
+
+type boardHandler func(http.ResponseWriter, *http.Request, *Board)
+
+func (s *Server) withBoard(ownerOnly bool, next boardHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, err := s.user(r)
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusUnauthorized, "Sign in first.")
+			return
+		}
+		var b *Board
+		if err == nil {
+			b, err = s.store.board(r.PathValue("id"), u)
+		}
+		switch {
+		case errors.Is(err, errNotFound):
+			writeError(w, http.StatusNotFound, "You don’t have access to this board.")
+		case err != nil:
+			serverError(w, err)
+		case ownerOnly && b.Role != roleOwner:
+			writeError(w, http.StatusForbidden, "Only the board’s owner can change this.")
+		default:
+			next(w, r, b)
+		}
+	}
+}
+
+func (s *Server) getBoard(w http.ResponseWriter, r *http.Request, b *Board) {
+	if b.Role != roleOwner {
+		b.LinkRole = "" // who else has access is the owner's business
+		writeJSON(w, b)
+		return
+	}
+	members, err := s.store.members(b.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	b.Members = members
+	writeJSON(w, b)
+}
+
+func (s *Server) patchBoard(w http.ResponseWriter, r *http.Request, b *Board) {
+	var in struct{ Name, LinkRole *string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Name != nil {
+		b.Name = strings.TrimSpace(*in.Name)
+		if n := utf8.RuneCountInString(b.Name); n == 0 || n > 60 {
+			writeError(w, http.StatusBadRequest, "Use a name of 1 to 60 characters.")
+			return
+		}
+	}
+	if in.LinkRole != nil {
+		if b.LinkRole = *in.LinkRole; b.LinkRole != roleNone && b.LinkRole != roleViewer && b.LinkRole != roleEditor {
+			writeError(w, http.StatusBadRequest, "Unknown access level.")
+			return
+		}
+	}
+	s.shared(w, r, b, s.store.updateBoard(b.ID, b.Name, b.LinkRole))
+}
+
+func (s *Server) putMember(w http.ResponseWriter, r *http.Request, b *Board) {
+	var in struct{ Email, Role string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	email, ok := cleanEmail(in.Email)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Enter a full email address.")
+		return
+	}
+	if in.Role != roleViewer && in.Role != roleEditor {
+		writeError(w, http.StatusBadRequest, "Unknown access level.")
+		return
+	}
+	if u, err := s.user(r); err == nil && u.Email == email {
+		writeError(w, http.StatusBadRequest, "This is your own board already.")
+		return
+	}
+	s.shared(w, r, b, s.store.setMember(b.ID, email, in.Role))
+}
+
+func (s *Server) deleteMember(w http.ResponseWriter, r *http.Request, b *Board) {
+	s.shared(w, r, b, s.store.removeMember(b.ID, strings.ToLower(r.PathValue("email"))))
+}
+
+// shared finishes a sharing change: people on the board feel it at once.
+func (s *Server) shared(w http.ResponseWriter, r *http.Request, b *Board, err error) {
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	s.hub.recheck(b.ID)
+	s.getBoard(w, r, b)
+}
+
+func (s *Server) live(w http.ResponseWriter, r *http.Request) {
+	u, err := s.user(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "Sign in first.")
+		return
+	}
+	public, _ := url.Parse(s.cfg.PublicURL)
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{public.Host}})
+	if err != nil {
+		return
+	}
+	s.hub.serve(r.Context(), ws, r.PathValue("id"), u)
+}
+
+// static serves the built web app, and index.html for the app's own paths.
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	path := filepath.Join(s.cfg.WebDir, filepath.FromSlash(filepath.Clean("/"+r.URL.Path)))
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeFile(w, r, path)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/assets/") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, filepath.Join(s.cfg.WebDir, "index.html"))
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "Malformed request.")
+		return false
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Printf("error: %v", err)
+	writeError(w, http.StatusInternalServerError, "The server had a problem. Try again.")
+}
+
+func main() {
+	cfg, err := loadConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	store, err := openStore(cfg.DBPath)
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer store.db.Close()
+	if cfg.GoogleID == "" && !cfg.DevLogin {
+		log.Print("nobody can sign in yet: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or DEV_LOGIN=true")
+	}
+
+	s := &Server{cfg: cfg, store: store, hub: newHub(store)}
+	srv := &http.Server{Addr: cfg.Addr, Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		down, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(down)
+	}()
+	log.Printf("whiteb is on %s", cfg.PublicURL)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
