@@ -10,6 +10,7 @@ export const MAX_TEXT = 1500;
 
 export type Color = "black" | "blue" | "red" | "green";
 export type Dir = "v" | "h";
+export type Side = "left" | "right" | "top" | "bottom" | "swap";
 export type Field = "title" | "text";
 
 export const COLORS: Color[] = ["black", "blue", "red", "green"];
@@ -111,4 +112,55 @@ export function snap(pos: number, dir: Dir, others: number[]): number {
   const stops = [1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4].map((f) => f * full).concat(others);
   const near = stops.reduce((a, b) => (Math.abs(b - pos) < Math.abs(a - pos) ? b : a));
   return Math.round(Math.abs(near - pos) < 14 ? near : pos);
+}
+
+/** Which side of a cell a point is nearest to. The middle means trading places. */
+export function sideAt(r: Rect, x: number, y: number): Side {
+  const fx = (x - r.x) / r.w;
+  const fy = (y - r.y) / r.h;
+  if (fx > 0.3 && fx < 0.7 && fy > 0.3 && fy < 0.7) return "swap";
+  const gaps: [number, Side][] = [
+    [fx, "left"],
+    [1 - fx, "right"],
+    [fy, "top"],
+    [1 - fy, "bottom"],
+  ];
+  return gaps.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
+}
+
+/** The part of a cell that something dropped on that side would take. */
+export function dropArea(r: Rect, side: Side): Rect {
+  if (side === "swap") return r;
+  const half = side === "left" || side === "right" ? { ...r, w: r.w / 2 } : { ...r, h: r.h / 2 };
+  if (side === "right") half.x += r.w / 2;
+  if (side === "bottom") half.y += r.h / 2;
+  return half;
+}
+
+/** What the board would look like after a move, or undefined if there is no room. Mirrors place in doc.go. */
+export function afterMove(root: Node, id: string, to: string, side: Side): Node | undefined {
+  const at = (n: Node, want: string) => place(n).cells.find((c) => c.cell.id === want);
+  const moved = at(root, id)?.cell;
+  const target = at(root, to)?.cell;
+  if (!moved || !target || id === to) return undefined;
+  if (side === "swap") {
+    const trade = (n: Node): Node =>
+      n.dir ? { ...n, a: trade(n.a), b: trade(n.b) } : n.id === id ? target : n.id === to ? moved : n;
+    return trade(root);
+  }
+  const without = (n: Node): Node =>
+    !n.dir ? n : n.a.id === id ? n.b : n.b.id === id ? n.a : { ...n, a: without(n.a), b: without(n.b) };
+  const rest = without(root);
+  const r = at(rest, to)!.rect;
+  const dir: Dir = side === "left" || side === "right" ? "v" : "h";
+  if (!canSplit(r, dir)) return undefined;
+  const first = side === "left" || side === "top";
+  return replace(rest, to, (n) => ({
+    id: "moving",
+    dir,
+    pos: dir === "v" ? r.x + r.w / 2 : r.y + r.h / 2,
+    color: "black",
+    a: first ? moved : n,
+    b: first ? n : moved,
+  }));
 }

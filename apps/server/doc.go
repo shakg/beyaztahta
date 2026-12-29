@@ -322,6 +322,69 @@ func (d *Doc) deleteCell(id string) error {
 	return nil
 }
 
+// place moves a cell to one side of another, which gives up half its area, or
+// swaps the two. It changes nothing on failure.
+func (d *Doc) place(id, to, side string) error {
+	n, _, err := d.cell(id)
+	if err != nil {
+		return err
+	}
+	target, _, err := d.cell(to)
+	if err != nil {
+		return err
+	}
+	if id == to {
+		return errBadOp
+	}
+	if side == "swap" {
+		*n, *target = *target, *n
+		return nil
+	}
+
+	line := Node{ID: randomID(6), Dir: "v"}
+	switch side {
+	case "left", "right":
+	case "top", "bottom":
+		line.Dir = "h"
+	default:
+		return errBadOp
+	}
+	next := &Doc{Root: d.Root.clone()}
+	p := parent(next.Root, id)
+	line.Color = p.Color
+	moved, rest := p.A, p.B
+	if moved.ID != id {
+		moved, rest = rest, moved
+	}
+	*p = *rest
+
+	target, r := next.find(to)
+	size, least, start := r.W, minCellW, r.X
+	if line.Dir == "h" {
+		size, least, start = r.H, minCellH, r.Y
+	}
+	if size < 2*least {
+		return errNoRoom
+	}
+	line.Pos = math.Round(start + size/2)
+	stay := *target
+	line.A, line.B = &stay, moved
+	if side == "left" || side == "top" {
+		line.A, line.B = moved, &stay
+	}
+	*target = line
+	d.Root = next.Root
+	return nil
+}
+
+func (n *Node) clone() *Node {
+	c := *n
+	if !n.leaf() {
+		c.A, c.B = n.A.clone(), n.B.clone()
+	}
+	return &c
+}
+
 func parent(n *Node, id string) *Node {
 	if n.leaf() {
 		return nil

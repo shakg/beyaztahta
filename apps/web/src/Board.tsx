@@ -4,12 +4,15 @@ import {
   MAX_TEXT,
   MAX_TITLE,
   W,
+  afterMove,
   canSplit,
+  dropArea,
   firstHalf,
   isEmpty,
   place,
   range,
   replace,
+  sideAt,
   snap,
   withInk,
   type Cell,
@@ -19,12 +22,13 @@ import {
   type Line,
   type Placed,
   type Rect,
+  type Side,
 } from "./board";
 import { layout } from "./fit";
 import { Frame } from "./Frame";
-import { DeleteIcon, EraseIcon, LineIcon, TitleIcon } from "./icons";
+import { DeleteIcon, EraseIcon, GripIcon, LineIcon, TitleIcon } from "./icons";
 import { InkFilter, Writing, stroke, swipe } from "./Ink";
-import { useLive } from "./live";
+import { useLive, type Op } from "./live";
 import { Settings } from "./Settings";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
@@ -44,6 +48,8 @@ interface Editing {
   field: Field;
   text: string;
   color: Color;
+  /** Where on the screen it was clicked, to put the caret there. */
+  at?: { x: number; y: number };
 }
 /** An open menu: what it is for, and where on the screen it was asked for. */
 interface MenuAt {
@@ -51,6 +57,15 @@ interface MenuAt {
   x: number;
   y: number;
 }
+/** A cell being dragged, and where it would land. */
+interface Moving {
+  id: string;
+  x: number;
+  y: number;
+  drop?: { to: string; side: Side; area: Rect; problem?: string };
+}
+const asOp = ({ id, field, text, color }: Editing): Op => ({ t: "write", id, field, text, color });
+
 interface Notice {
   text: string;
   undo?: boolean;
@@ -64,6 +79,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const [ghost, setGhost] = useState<Dir>();
   const [editing, setEditing] = useState<Editing>();
   const [drag, setDrag] = useState<{ id: string; pos: number }>();
+  const [moving, setMoving] = useState<Moving>();
   const [notice, setNotice] = useState<Notice>();
   const [dialog, setDialog] = useState<"settings" | "wipe" | { remove: "line" | "row" | "column"; id: string }>();
 
@@ -76,7 +92,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
       const e = now.current;
       if (!e) return;
       live.send({ t: "focus", id: e.id });
-      live.send({ t: "write", ...e });
+      live.send(asOp(e));
     },
     onRefused(r) {
       setNotice({ text: r.message });
@@ -85,7 +101,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         setEditing(undefined);
       }
     },
-    onErased: () => setNotice({ text: "Erased.", undo: true }),
+    onUndoable: (op) => setNotice({ text: op === "place" ? "Moved." : "Erased.", undo: true }),
   });
   const { doc, me, people, send } = live;
   const ready = live.status === "open";
@@ -130,7 +146,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const flush = () => {
     clearTimeout(unsent.current);
     unsent.current = 0;
-    if (now.current) send({ t: "write", ...now.current });
+    if (now.current) send(asOp(now.current));
   };
 
   const finish = () => {
@@ -141,12 +157,12 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     setEditing(undefined);
   };
 
-  const write = (cell: Cell, field: Field) => {
+  const write = (cell: Cell, field: Field, at?: Editing["at"]) => {
     if (!canWrite) return;
     finish();
     closeMenu();
     const ink = cell[field];
-    const next = { id: cell.id, field, text: ink?.text ?? "", color: ink?.color ?? color };
+    const next = { id: cell.id, field, text: ink?.text ?? "", color: ink?.color ?? color, at };
     setColor(next.color);
     send({ t: "focus", id: cell.id });
     now.current = next;
@@ -240,9 +256,39 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   };
 
   /** A click writes: in the title if it landed there, otherwise in the text. */
-  const clickCell = (cell: Cell, rect: Rect, y: number) => {
+  const clickCell = (cell: Cell, rect: Rect, y: number, at: Editing["at"]) => {
     const onTitle = cell.title && y < layout(cell, rect).text.y;
-    write(cell, onTitle ? "title" : "text");
+    write(cell, onTitle ? "title" : "text", at);
+  };
+
+  /** Follows a dragged cell. x and y are on the screen, box is the cell it started from. */
+  const dragCell = (id: string, x: number, y: number, box: DOMRect, rect: Rect, scale: number) => {
+    const bx = (x - box.left) / scale + rect.x;
+    const by = (y - box.top) / scale + rect.y;
+    const over = view!.cells.find(
+      ({ rect: r, cell }) => cell.id !== id && bx >= r.x && bx < r.x + r.w && by >= r.y && by < r.y + r.h,
+    );
+    let drop: Moving["drop"];
+    if (over) {
+      const side = sideAt(over.rect, bx, by);
+      const next = afterMove(doc!.root, id, over.cell.id, side);
+      const full = next && place(next).cells.some((c) => !isEmpty(c.cell) && !layout(c.cell, c.rect).fits);
+      drop = {
+        to: over.cell.id,
+        side,
+        area: dropArea(over.rect, side),
+        problem: !next ? "There is no room here." : full ? "The writing wouldn’t fit there." : undefined,
+      };
+    }
+    setMoving({ id, x, y, drop });
+  };
+
+  const dropCell = () => {
+    const m = moving;
+    setMoving(undefined);
+    if (!m?.drop) return;
+    if (m.drop.problem) setNotice({ text: m.drop.problem });
+    else send({ t: "place", id: m.id, to: m.drop.to, side: m.drop.side });
   };
 
   const editor = (className: string, block?: { size: number }) =>
@@ -251,6 +297,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         key={`${editing.id}/${editing.field}`}
         className={className}
         value={editing.text}
+        at={editing.at}
         color={editing.color}
         size={block?.size}
         label={editing.field === "title" ? "Title" : "Writing on the board"}
@@ -336,15 +383,25 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         return (
           <Pressable
             key={cell.id}
-            className={`cell${menu?.id === cell.id ? " picked" : ""}${busy ? " busy" : ""}${canWrite ? " open" : ""}`}
+            className={`cell${menu?.id === cell.id ? " picked" : ""}${busy ? " busy" : ""}${canWrite ? " open" : ""}${moving?.id === cell.id ? " lifted" : ""}`}
             style={{ left: rect.x * scale, top: rect.y * scale, width: rect.w * scale, height: rect.h * scale }}
             role="group"
             aria-label={cell.title?.text ?? cell.text?.text.slice(0, 80) ?? "Empty space"}
             aria-description={canWrite ? "Enter writes here. Right-click for more." : undefined}
             tabIndex={canWrite ? 0 : -1}
             onMouseDown={(e) => busy && e.preventDefault()}
-            onPress={(_, y, box) => !busy && clickCell(cell, rect, (y - box.top) / scale + rect.y)}
+            onPress={(x, y, box) => !busy && clickCell(cell, rect, (y - box.top) / scale + rect.y, { x, y })}
             onMenu={(x, y) => openMenu(cell.id, x, y)}
+            drag={
+              canWrite && view.lines.length > 0
+                ? {
+                    start: finish,
+                    move: (x, y, box) => dragCell(cell.id, x, y, box, rect, scale),
+                    end: dropCell,
+                    cancel: () => setMoving(undefined),
+                  }
+                : undefined
+            }
             onKeyDown={(e) => {
               if (e.key === "Enter" && e.target === e.currentTarget) {
                 e.preventDefault(); // or the Enter lands in the editor
@@ -352,11 +409,30 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
               }
             }}
           >
+            {canWrite && !compact && view.lines.length > 0 && !writer && (
+              <span className="grip" title="Drag to move this space">
+                <GripIcon />
+              </span>
+            )}
             {writer && <span className="writer">{writer.name} is writing</span>}
           </Pressable>
         );
       })}
+      {moving?.drop && (
+        <div
+          className={`drop${moving.drop.problem ? " bad" : ""}`}
+          style={{
+            left: moving.drop.area.x * scale,
+            top: moving.drop.area.y * scale,
+            width: moving.drop.area.w * scale,
+            height: moving.drop.area.h * scale,
+          }}
+        >
+          {moving.drop.problem ?? (moving.drop.side === "swap" ? "Swap places" : "")}
+        </div>
+      )}
       {canWrite &&
+        !moving &&
         !editing &&
         view?.lines.map(({ line, rect }) => (
           <LineHandle
@@ -412,9 +488,15 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
               </button>
             </>
           ) : (
-            <p className="hint">Tap a space to write. Press and hold it to add a row or column.</p>
+            <p className="hint">Tap a space to write. Press and hold it to add a row or column. Drag spaces and lines to move them.</p>
           )}
         </section>
+      )}
+
+      {moving && (
+        <div className="carried hand" style={{ left: moving.x, top: moving.y - area.top }}>
+          {cellAt(moving.id)?.cell.title?.text ?? cellAt(moving.id)?.cell.text?.text.split("\n")[0] ?? "Empty space"}
+        </div>
       )}
 
       {menu && (menuCell || menuLine) && (
@@ -571,10 +653,16 @@ const HOLD = 450; // ms a finger stays down before the menu opens
 interface PressProps extends HTMLAttributes<HTMLDivElement> {
   onPress(x: number, y: number, box: DOMRect): void;
   onMenu(x: number, y: number): void;
+  drag?: {
+    start(): void;
+    move(x: number, y: number, box: DOMRect): void;
+    end(): void;
+    cancel(): void;
+  };
 }
 
 /** Click or tap to press. Right-click, or hold a finger still, for the menu. */
-function Pressable({ onPress, onMenu, ...rest }: PressProps) {
+function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
   const hold = useRef<{ timer: number; x: number; y: number }>(undefined);
   const held = useRef(false);
   const stop = () => {
@@ -582,16 +670,37 @@ function Pressable({ onPress, onMenu, ...rest }: PressProps) {
     hold.current = undefined;
   };
   useEffect(() => stop, []);
+
+  const from = useRef<{ x: number; y: number }>(undefined);
+  const [dragging, setDragging] = useState(false);
+  const cancel = () => {
+    from.current = undefined;
+    if (dragging) drag?.cancel();
+    setDragging(false);
+  };
+  const cancelNow = useRef(cancel);
+  cancelNow.current = cancel;
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && cancelNow.current();
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [dragging]);
+
   return (
     <div
       {...rest}
       onPointerDown={(e) => {
         stop();
         held.current = false;
+        from.current = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined;
+        // Hold on to the pointer now: a quick drag leaves the cell before its first move.
+        if (drag && from.current) e.currentTarget.setPointerCapture(e.pointerId);
         if (e.pointerType === "mouse" || !e.isPrimary) return;
         const { clientX: x, clientY: y } = e;
         const timer = window.setTimeout(() => {
           held.current = true;
+          from.current = undefined;
           onMenu(x, y);
         }, HOLD);
         hold.current = { timer, x, y };
@@ -599,9 +708,27 @@ function Pressable({ onPress, onMenu, ...rest }: PressProps) {
       onPointerMove={(e) => {
         const h = hold.current;
         if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) stop();
+        const f = from.current;
+        if (!drag || !f) return;
+        if (!dragging) {
+          if (Math.hypot(e.clientX - f.x, e.clientY - f.y) < 8) return;
+          held.current = true; // so that letting go doesn't count as a click
+          setDragging(true);
+          drag.start();
+        }
+        drag.move(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
       }}
-      onPointerUp={stop}
-      onPointerCancel={stop}
+      onPointerUp={() => {
+        stop();
+        from.current = undefined;
+        if (!dragging) return;
+        setDragging(false);
+        drag?.end();
+      }}
+      onPointerCancel={() => {
+        stop();
+        cancel();
+      }}
       onPointerLeave={stop}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -622,6 +749,7 @@ function Pressable({ onPress, onMenu, ...rest }: PressProps) {
 function Editor(p: {
   className: string;
   value: string;
+  at?: { x: number; y: number };
   color: Color;
   size?: number;
   label: string;
@@ -635,7 +763,11 @@ function Editor(p: {
   useEffect(() => {
     const el = ref.current!;
     el.focus({ preventScroll: true });
-    el.setSelectionRange(el.value.length, el.value.length);
+    // On phones the editor is not where the tap was, so this finds nothing there.
+    const hit = p.at && document.caretPositionFromPoint?.(p.at.x, p.at.y);
+    const spot = hit && hit.offsetNode === el ? hit.offset : el.value.length;
+    el.setSelectionRange(spot, spot);
+    caret.current = spot;
   }, []);
   return (
     <textarea

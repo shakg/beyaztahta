@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { replace, withInk, type Color, type Dir, type Doc, type Field } from "./board";
+import { replace, withInk, type Color, type Dir, type Doc, type Field, type Side } from "./board";
 
 export type Role = "owner" | "editor" | "viewer";
 
@@ -14,6 +14,7 @@ export type Op =
   | { t: "split"; id: string; dir: Dir; color: Color }
   | { t: "write"; id: string; field: Field; text: string; color: Color }
   | { t: "move"; id: string; pos: number }
+  | { t: "place"; id: string; to: string; side: Side }
   | { t: "eraseLine" | "eraseCell" | "deleteCell"; id: string }
   | { t: "wipe" | "undo" };
 
@@ -27,12 +28,12 @@ type Message =
   | { t: "hello"; conn: string; role: Role; name: string }
   | { t: "state"; doc: Doc }
   | { t: "people"; people: Person[] }
-  | { t: "erased" }
+  | { t: "undoable"; op: string }
   | ({ t: "refused" } & Refusal);
 
 interface Handlers {
   onRefused(r: Refusal): void;
-  onErased(): void;
+  onUndoable(op: string): void;
   /** Runs each time the connection is up, the first time and after a drop. */
   onOpen(): void;
 }
@@ -79,8 +80,8 @@ export function useLive(boardId: string, handlers: Handlers) {
           case "people":
             setPeople(m.people);
             break;
-          case "erased":
-            on.current.onErased();
+          case "undoable":
+            on.current.onUndoable(m.op);
             break;
           case "refused":
             setDoc(saved.current); // drop what we assumed would work
