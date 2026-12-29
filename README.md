@@ -1,4 +1,6 @@
-# whiteb
+# beyaztahta
+
+The repo, compose service and database file keep the first name, `whiteb`. Renaming them would break the Dokploy domain or leave existing boards behind.
 
 A digital twin of a real 200 x 100 cm whiteboard. It fits the screen, it doesn't scroll, and when it's full you erase something.
 

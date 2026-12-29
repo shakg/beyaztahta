@@ -114,7 +114,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   }, [notice]);
 
   useEffect(() => {
-    document.title = me ? `${me.name} | whiteb` : "whiteb";
+    document.title = me ? `${me.name} | beyaztahta` : "beyaztahta";
   }, [me]);
 
   const view = useMemo(() => {
