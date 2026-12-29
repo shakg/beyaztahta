@@ -179,7 +179,7 @@ func (s *Store) signIn(email, name string) (token string, err error) {
 		return "", err
 	}
 	if !has {
-		if _, err = insertBoard(tx, id, name+"’s board"); err != nil {
+		if _, err = insertBoard(tx, id, name+"’s board", newDoc()); err != nil {
 			return "", err
 		}
 	}
@@ -193,13 +193,13 @@ func (s *Store) signIn(email, name string) (token string, err error) {
 	return token, tx.Commit()
 }
 
-func insertBoard(tx *sql.Tx, ownerID, name string) (id string, err error) {
-	doc, err := json.Marshal(newDoc())
+func insertBoard(tx *sql.Tx, ownerID, name string, doc *Doc) (id string, err error) {
+	raw, err := json.Marshal(doc)
 	if err != nil {
 		return "", err
 	}
 	id = randomID(16)
-	_, err = tx.Exec(`INSERT INTO boards (id, owner_id, name, doc) VALUES ($1, $2, $3, $4)`, id, ownerID, name, string(doc))
+	_, err = tx.Exec(`INSERT INTO boards (id, owner_id, name, doc) VALUES ($1, $2, $3, $4)`, id, ownerID, name, string(raw))
 	return id, err
 }
 
@@ -213,7 +213,7 @@ func lockOwner(tx *sql.Tx, id string) (boards int, err error) {
 	return boards, err
 }
 
-func (s *Store) createBoard(u *User, name string) (*Board, error) {
+func (s *Store) createBoard(u *User, name string, doc *Doc) (*Board, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -226,7 +226,7 @@ func (s *Store) createBoard(u *User, name string) (*Board, error) {
 	if n >= maxBoards {
 		return nil, errTooManyBoards
 	}
-	id, err := insertBoard(tx, u.ID, name)
+	id, err := insertBoard(tx, u.ID, name, doc)
 	if err != nil {
 		return nil, err
 	}

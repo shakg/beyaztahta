@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"math"
 	"strings"
 	"testing"
@@ -11,30 +10,35 @@ import (
 func TestImport(t *testing.T) {
 	e := start(t, nil)
 	ana := e.person(t)
-	board := ana.signIn("ana@example.com")
-	a := ana.open(board)
-	cell := a.next("state").Doc.Root.ID
-	a.send(Op{T: "write", ID: cell, Field: "text", Text: "before", Color: "red"})
-	a.next("state")
-
+	first := ana.signIn("ana@example.com")
 	root := &Node{ID: "same", Dir: "v", Pos: 700, Color: "blue",
 		A: &Node{ID: "same", Title: &Ink{"Plan\nB", "green"}},
-		// A full board is far bigger than any other message.
-		B: &Node{ID: "same", Text: &Ink{strings.Repeat("ş", maxText), "black"}}}
-	a.send(Op{T: "import", Root: root})
-	got := a.next("state").Doc.Root
-	if got.Pos != 700 || got.A.Title.Text != "Plan B" || got.B.Text.Text != root.B.Text.Text {
+		// A full board is far bigger than any other request.
+		B: &Node{ID: "same", Dir: "h", Pos: 500, Color: "red",
+			A: &Node{Text: &Ink{strings.Repeat("😀", maxText), "black"}},
+			B: &Node{Text: &Ink{strings.Repeat("😀", maxText), "black"}}}}
+	post := func(root *Node, out any) int {
+		return ana.do("POST", "/api/boards", map[string]any{"name": "copy", "board": root}, out)
+	}
+	var made Board
+	if code := post(root, &made); code >= 300 || made.ID == first || made.Name != "copy" {
+		t.Fatalf("import: %d %+v", code, made)
+	}
+	d, err := e.store.loadDoc(made.ID)
+	must(t, err)
+	got := d.Root
+	if got.Pos != 700 || got.A.Title.Text != "Plan B" || got.B.B.Text.Text != root.B.B.Text.Text {
 		t.Fatalf("bad import: %+v", got)
 	}
 	if got.ID == "same" || got.A.ID == got.B.ID || got.A.ID == got.ID {
 		t.Fatal("ids from the file were kept")
 	}
-
-	a.send(Op{T: "import", Root: &Node{Dir: "v", Pos: 5, Color: "blue", A: &Node{}, B: &Node{}}})
-	a.next("refused")
-	a.send(Op{T: "undo"})
-	if m := a.next("state"); m.Doc.Root.Text == nil || m.Doc.Root.Text.Text != "before" {
-		t.Fatal("undo didn't bring the old board back")
+	if code := post(&Node{Dir: "v", Pos: 5, Color: "blue", A: &Node{}, B: &Node{}}, nil); code != 400 {
+		t.Fatalf("a bad board got %d", code)
+	}
+	var s struct{ Boards []Board }
+	if ana.do("GET", "/api/session", nil, &s); len(s.Boards) != 2 {
+		t.Fatalf("%d boards", len(s.Boards))
 	}
 }
 
@@ -61,14 +65,8 @@ func TestImportRefusesBadBoards(t *testing.T) {
 		"long title":      {Title: &Ink{strings.Repeat("x", maxTitle+1), "black"}},
 	}
 	for name, root := range bad {
-		d := newDoc()
-		must(t, d.write(d.Root.ID, "text", "keep", "black"))
-		before, _ := json.Marshal(d)
-		if err := d.replaceWith(root); err != errBadFile {
+		if _, err := importDoc(root); err != errBadFile {
 			t.Errorf("%s: got %v", name, err)
-		}
-		if after, _ := json.Marshal(d); string(after) != string(before) {
-			t.Errorf("%s: a refused import changed the board", name)
 		}
 	}
 }

@@ -72,7 +72,7 @@ docker compose exec whiteb /whiteb delete-user someone@example.com
 - Drag a line to resize the spaces beside it. Click it to erase it and join the two sides.
 - Deleting a row, a column or a line asks first, and can be undone right after.
 - The tray holds the markers, the eraser (wipes the board) and settings, where you share the board.
-- Settings exports the board as PNG, SVG or JSON, and imports a JSON export. An import replaces the board, asks first unless the board is blank, and can be undone right after.
+- Settings exports the board as PNG, SVG or JSON, and imports a JSON export as a new board.
 - Everyone starts with one empty board and can have up to 50. Each is private until its owner shares it. People you add see it live, and can write or only view.
 - Settings lists your boards and the ones shared with you. Pick one to switch. Signing in opens the board you used last.
 

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { isEmpty, place, type Doc, type Node } from "./board";
-import { MAX_FILE, fromJSON, toJSON, type PlainNode } from "./boardFile";
-import { layout } from "./fit";
+import { api, type BoardInfo } from "./api";
+import type { Doc } from "./board";
+import { MAX_FILE, fromJSON, toJSON } from "./boardFile";
 import { toPNG, toSVG } from "./picture";
 
 function download(blob: Blob, file: string) {
@@ -19,15 +19,11 @@ const fileName = (name: string) =>
     .replace(/[\p{C}\\/:*?"<>|]+/gu, " ")
     .replace(/^[\s.]+|[\s.]+$/g, "") || "beyaztahta";
 
-const fits = (root: PlainNode) => place(root as Node).cells.every((c) => layout(c.cell, c.rect).fits);
-
-/** The part of settings that saves the board to a file and loads one. */
-export function Transfer(p: { doc: Doc; name: string; onImport?(root: PlainNode): void }) {
+/** The part of settings that saves the board to a file and opens a file as a new board. */
+export function Transfer(p: { doc: Doc; name: string }) {
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [waiting, setWaiting] = useState<{ root: PlainNode; file: string; fits: boolean }>();
-  const blank = !p.doc.root.dir && isEmpty(p.doc.root);
 
   const save = async (kind: "svg" | "png" | "json") => {
     setError("");
@@ -49,15 +45,16 @@ export function Transfer(p: { doc: Doc; name: string; onImport?(root: PlainNode)
 
   const open = async (file: File) => {
     setError("");
-    setWaiting(undefined);
+    setBusy(true);
     try {
       if (file.size > MAX_FILE) throw new Error("Can’t import this file. It’s too big to be a board.");
-      const root = fromJSON(await file.text()).board;
-      const ok = fits(root);
-      if (blank && ok) p.onImport?.(root);
-      else setWaiting({ root, file: file.name, fits: ok });
+      const { name, board } = fromJSON(await file.text());
+      const short = Array.from(name.trim()).slice(0, 60).join("");
+      const made = await api<BoardInfo>("POST", "/api/boards", { name: short || "Imported board", board });
+      location.href = `/b/${made.id}`;
     } catch (e) {
       setError((e as Error).message);
+      setBusy(false);
     }
   };
 
@@ -70,11 +67,9 @@ export function Transfer(p: { doc: Doc; name: string; onImport?(root: PlainNode)
             {kind.toUpperCase()}
           </button>
         ))}
-        {p.onImport && (
-          <button disabled={busy} onClick={() => picker.current!.click()}>
-            Import JSON
-          </button>
-        )}
+        <button disabled={busy} onClick={() => picker.current!.click()}>
+          Import JSON
+        </button>
         <input
           ref={picker}
           type="file"
@@ -92,21 +87,7 @@ export function Transfer(p: { doc: Doc; name: string; onImport?(root: PlainNode)
           {error}
         </p>
       )}
-      {waiting && p.onImport && (
-        <div role="alert">
-          <p>
-            {blank ? "Import" : "Replace this board with"} <b>{waiting.file}</b>?{" "}
-            {!blank && "Everything on it goes, for everyone who shares it. "}
-            {!waiting.fits && "Some writing in the file is too long for its space and will spill over."}
-          </p>
-          <div className="buttons">
-            <button onClick={() => setWaiting(undefined)}>Cancel</button>
-            <button className="primary" onClick={() => p.onImport!(waiting.root)}>
-              {blank ? "Import" : "Replace board"}
-            </button>
-          </div>
-        </div>
-      )}
+      <p className="fine">Import opens the file as a new board.</p>
     </section>
   );
 }

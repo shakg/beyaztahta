@@ -574,10 +574,10 @@ func TestBoardLimits(t *testing.T) {
 	var u User
 	must(t, e.store.db.QueryRow(`SELECT id, email, name FROM users`).Scan(&u.ID, &u.Email, &u.Name))
 	for i := 1; i < maxBoards; i++ {
-		_, err := e.store.createBoard(&u, "more")
+		_, err := e.store.createBoard(&u, "more", newDoc())
 		must(t, err)
 	}
-	if _, err := e.store.createBoard(&u, "more"); err != errTooManyBoards {
+	if _, err := e.store.createBoard(&u, "more", newDoc()); err != errTooManyBoards {
 		t.Fatalf("got %v", err)
 	}
 
