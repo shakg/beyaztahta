@@ -1,6 +1,8 @@
 import { memo, type ReactNode } from "react";
 import { H, W, type Cell, type Color, type Dir, type Doc, type Field, type Placed, type Rect } from "./board";
 import { layout, type Block } from "./fit";
+import type { Item } from "./items";
+import { Stuck } from "./Sticky";
 import { Writing, stroke, swipe } from "./Ink";
 
 // What is drawn on the board. Each part is drawn again only when it changed itself:
@@ -91,6 +93,7 @@ const Space = memo(
 export function Surface(p: {
   view?: Placed;
   smudges?: Doc["smudges"];
+  items?: Item[];
   editing?: { id: string; field: Field };
   editor(block: Block): ReactNode;
   children?: ReactNode;
@@ -114,6 +117,7 @@ export function Surface(p: {
           />
         );
       })}
+      {p.items?.map((i) => <Stuck key={i.id} item={i} straight={p.editing?.id === i.id} />)}
     </>
   );
 }

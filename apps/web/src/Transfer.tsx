@@ -35,7 +35,7 @@ export function Export(p: { doc: Doc; name: string }) {
     setBusy(true);
     try {
       let blob: Blob;
-      if (kind === "json") blob = new Blob([toJSON(p.doc.root, p.name)], { type: "application/json" });
+      if (kind === "json") blob = new Blob([toJSON(p.doc, p.name)], { type: "application/json" });
       else {
         const svg = await toSVG(p.doc, p.name);
         blob = kind === "svg" ? new Blob([svg], { type: "image/svg+xml" }) : await toPNG(svg);
@@ -83,9 +83,9 @@ export function Import() {
     setBusy(true);
     try {
       if (file.size > MAX_FILE) throw new Error("Can’t import this file. It’s too big to be a board.");
-      const { name, board } = fromJSON(await file.text());
+      const { name, board, items } = fromJSON(await file.text());
       const short = Array.from(name.trim()).slice(0, 60).join("");
-      const made = await api<BoardInfo>("POST", "/api/boards", { name: short || "Imported board", board });
+      const made = await api<BoardInfo>("POST", "/api/boards", { name: short || "Imported board", board, items });
       location.href = `/b/${made.id}`;
     } catch (e) {
       setError((e as Error).message);

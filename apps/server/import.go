@@ -8,15 +8,19 @@ import (
 
 const errBadFile = opError("This file isn’t a valid board, so nothing was imported.")
 
-// importDoc makes a board from the root of an exported one. That comes from a
-// file, so it is checked in full and rebuilt.
-func importDoc(in *Node) (*Doc, error) {
+// importDoc makes a board from the root and items of an exported one. They come
+// from a file, so they are checked in full and rebuilt.
+func importDoc(in *Node, items []*Item) (*Doc, error) {
 	root, err := imported(in, Rect{0, 0, boardW, boardH})
 	if err != nil {
 		return nil, err
 	}
 	d := newDoc()
 	d.Root = root
+	d.Items, err = importedItems(items)
+	if err != nil {
+		return nil, err
+	}
 	return d, nil
 }
 

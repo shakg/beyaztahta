@@ -65,7 +65,7 @@ func TestImportRefusesBadBoards(t *testing.T) {
 		"long title":      {Title: &Ink{Text: strings.Repeat("x", maxTitle+1), Color: "black"}},
 	}
 	for name, root := range bad {
-		if _, err := importDoc(root); err != errBadFile {
+		if _, err := importDoc(root, nil); err != errBadFile {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}

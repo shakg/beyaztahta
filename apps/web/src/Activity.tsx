@@ -16,6 +16,8 @@ interface Page {
 }
 
 const DID: Record<string, string> = {
+  stick: "added",
+  peel: "removed",
   eraseCell: "erased a space",
   deleteCell: "deleted a space",
   wipe: "wiped the board",

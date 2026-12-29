@@ -1,7 +1,8 @@
 import latin from "./fonts/caveat-brush-latin.woff2?url";
 import latinExt from "./fonts/caveat-brush-latin-ext.woff2?url";
 import { COLORS, H, W, place, type Doc, type Ink } from "./board";
-import { layout, type Block } from "./fit";
+import { layout, layoutNote, type Block } from "./fit";
+import { boxOf, drawing, sizeOf, tilt } from "./items";
 import { drift, stroke, swipe } from "./Ink";
 
 // The board as a picture that needs nothing else: the handwriting is inside the
@@ -139,7 +140,16 @@ export async function toSVG(doc: Doc, name: string): Promise<string> {
     })
     .join("\n");
 
-  const all = cells.map(({ cell }) => `${cell.title?.text ?? ""}${cell.text?.text ?? ""}`).join("");
+  const stuck = (doc.items ?? [])
+    .map((i) => {
+      const size = sizeOf(i.kind);
+      const turn = `translate(${i.x} ${i.y}) rotate(${tilt(i).toFixed(2)} ${size / 2} ${size / 2})`;
+      const words = i.text ? writing(i.text, layoutNote(i.text.text), i.id, false) : "";
+      return `<g transform="${turn}"><g transform="scale(${size / boxOf(i)})">${drawing(i)}</g>${words}</g>`;
+    })
+    .join("\n");
+
+  const all = cells.map(({ cell }) => `${cell.title?.text ?? ""}${cell.text?.text ?? ""}`).concat((doc.items ?? []).map((i) => i.text?.text ?? "")).join("");
   const faces = [`@font-face{font-family:'Caveat Brush';src:url(${await dataUrl(latin)}) format('woff2')}`];
   if (/[^\u0000-\u00ff]/.test(all)) {
     faces.push(`@font-face{font-family:'Caveat Brush Ext';src:url(${await dataUrl(latinExt)}) format('woff2')}`);
@@ -172,6 +182,7 @@ ${marker}
 <g filter="url(#blur)" stroke-width="44">${smudges}</g>
 <g stroke-width="7">${lines.length ? inked(0, 0, W, H, drawn) : ""}</g>
 ${written}
+${stuck}
 </g>
 </svg>
 `;

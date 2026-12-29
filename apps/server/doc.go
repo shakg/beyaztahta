@@ -74,6 +74,7 @@ type Smudge struct {
 type Doc struct {
 	Root    *Node    `json:"root"`
 	Smudges []Smudge `json:"smudges"`
+	Items   []*Item  `json:"items,omitempty"` // the last one lies on top
 }
 
 func newDoc() *Doc {
@@ -138,8 +139,11 @@ func (d *Doc) line(id string) (*Node, Rect, error) {
 	return n, r, nil
 }
 
-// ink returns the writing in one field of a cell, or nil.
+// ink returns the writing on a post-it or in one field of a cell, or nil.
 func (d *Doc) ink(id, field string) *Ink {
+	if i := d.item(id); i != nil {
+		return i.Text
+	}
 	n, _ := d.find(id)
 	switch {
 	case n == nil:
@@ -181,6 +185,9 @@ func (d *Doc) split(id, dir, color string) error {
 func (d *Doc) write(id, field, text, color string) error {
 	if !validColor(color) || !utf8.ValidString(text) {
 		return errBadOp
+	}
+	if i := d.item(id); i != nil {
+		return i.write(field, text, color)
 	}
 	n, _, err := d.cell(id)
 	if err != nil {
@@ -415,6 +422,7 @@ func parent(n *Node, id string) *Node {
 func (d *Doc) wipe() {
 	d.eachCell(d.Root, Rect{0, 0, boardW, boardH})
 	d.Root = &Node{ID: randomID(6)}
+	d.Items = nil
 }
 
 func (d *Doc) eachCell(n *Node, r Rect) {

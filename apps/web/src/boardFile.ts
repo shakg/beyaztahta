@@ -1,7 +1,8 @@
-import { COLORS, H, MAX_TEXT, MAX_TITLE, MIN_H, MIN_W, W, type Color, type Dir, type Ink, type Node, type Rect } from "./board";
+import { COLORS, H, MAX_TEXT, MAX_TITLE, MIN_H, MIN_W, W, type Color, type Dir, type Doc, type Ink, type Node, type Rect } from "./board";
+import { MAX_ITEMS, MAX_NOTE, PAPERS, STICKERS, within, type Item, type Look } from "./items";
 
-// The JSON a board is exported to and imported from. It holds the lines and the
-// writing, but no ids: importing makes a new board with its own.
+// The JSON a board is exported to and imported from. It holds the lines, the
+// writing and what is stuck on, but no ids: importing makes a new board with its own.
 
 export const MAX_FILE = 200 << 10; // bytes. The server takes 256 KB with the request around it.
 
@@ -18,11 +19,15 @@ export interface PlainLine {
 }
 export type PlainNode = PlainCell | PlainLine;
 
+export type PlainItem = Omit<Item, "id">;
+
 export interface BoardFile {
   app: "beyaztahta";
   version: 1;
   name: string;
   board: PlainNode;
+  /** Files from before there were stickers don't have it. */
+  items?: PlainItem[];
 }
 
 const plainInk = (i?: Ink): Ink | undefined => i && { text: i.text, color: i.color };
@@ -32,8 +37,9 @@ const plain = (n: Node): PlainNode =>
     ? { dir: n.dir, pos: n.pos, color: n.color, a: plain(n.a), b: plain(n.b) }
     : { title: plainInk(n.title), text: plainInk(n.text) };
 
-export function toJSON(root: Node, name: string): string {
-  const file: BoardFile = { app: "beyaztahta", version: 1, name, board: plain(root) };
+export function toJSON(doc: Doc, name: string): string {
+  const items = doc.items?.map(({ id, ...i }) => ({ ...i, text: plainInk(i.text) }));
+  const file: BoardFile = { app: "beyaztahta", version: 1, name, board: plain(doc.root), items };
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
@@ -74,6 +80,30 @@ function node(v: unknown, r: Rect): PlainNode {
   return { dir, pos, color: color(n.color), a: node(n.a, a), b: node(n.b, b) };
 }
 
+function item(v: unknown): PlainItem {
+  const i = fields(v, "A sticker or post-it");
+  const { x, y } = i;
+  if (typeof x !== "number" || typeof y !== "number") throw new BadFile("A sticker or post-it in it has no place.");
+  let look: Look;
+  if (i.kind === "note") {
+    const paper = PAPERS.find((p) => p === i.paper);
+    if (!paper) throw new BadFile("It uses a paper colour the board doesn’t have.");
+    look = { kind: "note", paper };
+  } else {
+    const kind = STICKERS.find((s) => s === i.kind);
+    if (!kind) throw new BadFile("It uses a sticker the board doesn’t have.");
+    look = { kind };
+  }
+  const text = look.kind === "note" ? ink(i.text, MAX_NOTE) : undefined;
+  return { ...look, ...within(look.kind, x, y), text };
+}
+
+function items(v: unknown): PlainItem[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > MAX_ITEMS) throw new BadFile("Its stickers and post-its are malformed or too many.");
+  return v.map(item);
+}
+
 /** Reads an exported board. Throws an Error with a message for the person. */
 export function fromJSON(json: string): BoardFile {
   try {
@@ -91,6 +121,7 @@ export function fromJSON(json: string): BoardFile {
       version: 1,
       name: typeof file.name === "string" ? file.name : "",
       board: node(file.board, { x: 0, y: 0, w: W, h: H }),
+      items: items(file.items),
     };
   } catch (e) {
     throw new Error(`Can’t import this file. ${e instanceof BadFile ? e.message : "It’s damaged."}`);

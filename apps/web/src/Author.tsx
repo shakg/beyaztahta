@@ -7,8 +7,8 @@ export const HOVER = 3000; // ms the mouse stays on some writing before its auth
 /** Names by user id. A deleted account has none. */
 const names = new Map<string, string | undefined>();
 
-/** Who wrote a cell, or one field of it. */
-export const authors = (c: Cell, field?: Field): string[] => [
+/** Who wrote a cell, one field of it, or a post-it. */
+export const authors = (c: Pick<Cell, "title" | "text">, field?: Field): string[] => [
   ...new Set([field !== "text" && c.title, field !== "title" && c.text].flatMap((i) => (i ? (i.by ?? [""]) : []))),
 ];
 

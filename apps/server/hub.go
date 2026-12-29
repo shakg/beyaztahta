@@ -32,12 +32,16 @@ type Op struct {
 	Pos   float64 `json:"pos"`
 	To    string  `json:"to"`   // place: the cell to move next to
 	Side  string  `json:"side"` // place: left, right, top, bottom or swap
+	Kind  string  `json:"kind"` // stick: what to put on the board
+	Paper string  `json:"paper"`
+	X     float64 `json:"x"` // stick and shift: the top left corner
+	Y     float64 `json:"y"`
 }
 
 type Person struct {
 	Conn    string `json:"conn"`
 	Name    string `json:"name"`
-	Writing string `json:"writing"` // id of the cell they are writing in
+	Writing string `json:"writing"` // id of the cell or post-it they are writing on
 }
 
 type Client struct {
@@ -377,7 +381,7 @@ func (h *Hub) handle(r *Room, c *Client, op Op) {
 				c.refuse(op, opError(name+" is writing here."))
 				return
 			}
-			if _, _, err := r.doc.cell(op.ID); err != nil {
+			if err := r.doc.writable(op.ID); err != nil {
 				c.refuse(op, err)
 				return
 			}
@@ -392,7 +396,7 @@ func (h *Hub) handle(r *Room, c *Client, op Op) {
 
 	var before []byte
 	switch op.T {
-	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place":
+	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place", "peel":
 		before, _ = json.Marshal(r.doc)
 	}
 	text := r.doc.affected(op)
@@ -406,6 +410,8 @@ func (h *Hub) handle(r *Room, c *Client, op Op) {
 	switch {
 	case op.T == "write":
 		h.typed(r, c, op, text, r.doc.affected(op))
+	case op.T == "stick":
+		r.log = append(r.log, newEntry(c, op.T, "", r.doc.item(op.ID).name()))
 	case text == "":
 	case op.T == "undo":
 		r.log = append(r.log, newEntry(c, op.T, "", text))
@@ -445,7 +451,7 @@ func (r *Room) broadcastInk(op Op) {
 
 func (r *Room) apply(c *Client, op Op) error {
 	switch op.T {
-	case "split", "write", "eraseCell", "deleteCell":
+	case "split", "write", "eraseCell", "deleteCell", "shift", "peel":
 		if name := r.writer(op.ID, c); name != "" {
 			return opError(name + " is writing here.")
 		}
@@ -466,6 +472,11 @@ func (r *Room) apply(c *Client, op Op) error {
 	case "wipe", "undo":
 		if name := r.writerIn(r.doc.Root, c); name != "" {
 			return opError(name + " is still writing.")
+		}
+		for _, i := range r.doc.Items {
+			if name := r.writer(i.ID, c); name != "" {
+				return opError(name + " is still writing.")
+			}
 		}
 	}
 
@@ -489,6 +500,12 @@ func (r *Room) apply(c *Client, op Op) error {
 		return r.doc.deleteCell(op.ID)
 	case "place":
 		return r.doc.place(op.ID, op.To, op.Side)
+	case "stick":
+		return r.doc.stick(op.ID, op.Kind, op.Paper, op.X, op.Y)
+	case "shift":
+		return r.doc.shift(op.ID, op.X, op.Y)
+	case "peel":
+		return r.doc.peel(op.ID)
 	case "wipe":
 		r.doc.wipe()
 		return nil
@@ -506,7 +523,7 @@ func (r *Room) apply(c *Client, op Op) error {
 	return errBadOp
 }
 
-// writer names the other person who is writing in the cell, if any.
+// writer names the other person who is writing in the cell or on the post-it, if any.
 func (r *Room) writer(cell string, me *Client) string {
 	for c := range r.clients {
 		if c != me && cell != "" && c.writing == cell {

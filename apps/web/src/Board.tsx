@@ -19,17 +19,20 @@ import {
   type Color,
   type Dir,
   type Field,
+  type Ink,
   type Line,
   type Placed,
   type Rect,
   type Side,
 } from "./board";
 import { AuthorLabel, HOVER, WrittenBy, authors } from "./Author";
-import { caretAt, inkAt, layout } from "./fit";
+import { caretAt, inkAt, layout, layoutNote } from "./fit";
 import { Frame, type Focus } from "./Frame";
-import { DeleteIcon, EraseIcon, GripIcon, LineIcon, TitleIcon } from "./icons";
+import { DeleteIcon, EraseIcon, GripIcon, LineIcon, PencilIcon, StickerIcon, TitleIcon } from "./icons";
 import { InkFilter } from "./Ink";
+import { MAX_ITEMS, MAX_NOTE, itemRect, nameOf, newId, sizeOf, within, type Item as Thing, type Look } from "./items";
 import { useLive, type Op } from "./live";
+import { Sheet, Stamp, useEscape } from "./Sticky";
 import { Stroke, Surface } from "./Surface";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
@@ -55,7 +58,7 @@ const Settings = lazy(async () => {
 });
 
 /** What to call something that can be undone, when it isn't an erase. */
-const DONE: Record<string, string | undefined> = { place: "Moved." };
+const DONE: Record<string, string | undefined> = { place: "Moved.", peel: "Removed." };
 
 interface Editing {
   id: string;
@@ -78,6 +81,12 @@ interface Moving {
   y: number;
   drop?: { to: string; side: Side; area: Rect; problem?: string };
 }
+/** The sheet of stickers, open. With a spot, what is picked goes there. Otherwise it is held, to be stamped. */
+interface SheetAt {
+  x: number;
+  y: number;
+  spot?: { x: number; y: number };
+}
 const asOp = ({ id, field, text, color }: Editing): Op => ({ t: "write", id, field, text, color });
 
 interface Notice {
@@ -97,6 +106,11 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const [reading, setReading] = useState<string>();
   const [drag, setDrag] = useState<{ id: string; pos: number }>();
   const [moving, setMoving] = useState<Moving>();
+  const [sheet, setSheet] = useState<SheetAt>();
+  const [holding, setHolding] = useState<Look>();
+  const [carrying, setCarrying] = useState<{ id: string; x: number; y: number }>();
+  /** Where in the item it was grabbed. */
+  const grab = useRef({ x: 0, y: 0 });
   const [notice, setNotice] = useState<Notice>();
   /** Whose writing to tell about, and where on the screen. */
   const [author, setAuthor] = useState<{ id: string; field?: Field; x: number; y: number }>();
@@ -115,7 +129,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     },
     onRefused(r) {
       setNotice({ text: r.message });
-      if (now.current?.id === r.id && (r.op === "focus" || r.op === "write")) {
+      if (now.current?.id === r.id && (r.op === "focus" || r.op === "write" || r.op === "stick")) {
         clearTimeout(unsent.current);
         setEditing(undefined);
       }
@@ -151,6 +165,15 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     return place(root);
   }, [doc, drag, editing]);
 
+  const items = useMemo(() => {
+    let list = doc?.items;
+    if (carrying) list = list?.map((i) => (i.id === carrying.id ? { ...i, x: carrying.x, y: carrying.y } : i));
+    if (editing) list = list?.map((i) => (i.id === editing.id ? { ...i, text: editing } : i));
+    return list;
+  }, [doc?.items, carrying, editing]);
+  const itemAt = (id: string) => items?.find((i) => i.id === id);
+  const menuItem = menu && itemAt(menu.id);
+
   const cellAt = (id: string) => view?.cells.find((c) => c.cell.id === id);
   const menuCell = menu && cellAt(menu.id);
   const menuLine = menu && view?.lines.find((l) => l.line.id === menu.id);
@@ -179,7 +202,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     const t = setTimeout(() => setAuthor(undefined), 4000);
     return () => clearTimeout(t);
   }, [author]);
-  const authorCell = author && !menu && !editing && !moving && cellAt(author.id)?.cell;
+  const authorCell =
+    author && !menu && !editing && !moving && !carrying && !holding && (itemAt(author.id) ?? cellAt(author.id)?.cell);
   const authorOf = authorCell ? authors(authorCell, author.field) : [];
 
   const closeMenu = () => {
@@ -212,16 +236,17 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     setEditing(undefined);
   };
 
-  const write = (cell: Cell, field: Field, at?: Editing["at"]) => {
+  const write = (cell: Cell, field: Field, at?: Editing["at"]) => writeOn(cell.id, field, cell[field], at);
+
+  const writeOn = (id: string, field: Field, ink?: Ink, at?: Editing["at"]) => {
     if (!canWrite) return;
     finish();
     closeMenu();
-    const ink = cell[field];
     // On phones the board zooms in, so nothing stays where it was tapped.
-    const next = { id: cell.id, field, text: ink?.text ?? "", color: ink?.color ?? color, at: compact ? undefined : at };
+    const next = { id, field, text: ink?.text ?? "", color: ink?.color ?? color, at: compact ? undefined : at };
     setCaret(next.text.length);
     setColor(next.color);
-    send({ t: "focus", id: cell.id });
+    send({ t: "focus", id });
     now.current = next;
     setEditing(next);
   };
@@ -230,12 +255,15 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const type = (text: string): boolean => {
     const e = now.current;
     const spot = e && cellAt(e.id);
-    if (!e || !spot) return false;
-    const limit = e.field === "title" ? MAX_TITLE : MAX_TEXT;
+    const note = e && itemAt(e.id);
+    if (!e || (!spot && !note)) return false;
+    const limit = note ? MAX_NOTE : e.field === "title" ? MAX_TITLE : MAX_TEXT;
     if (text.length > e.text.length) {
-      const after = layout(withInk(spot.cell, e.field, { ...e, text }), spot.rect, e.field === "title");
+      const after = spot
+        ? layout(withInk(spot.cell, e.field, { ...e, text }), spot.rect, e.field === "title")
+        : layoutNote(text);
       if (!after.fits || Array.from(text).length > limit) {
-        setNotice({ text: FULL });
+        setNotice({ text: note ? "This post-it is full." : FULL });
         return false;
       }
     }
@@ -266,6 +294,48 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     send({ t: "split", id: cell.id, dir, color });
   };
 
+  /** Turns a point on the screen into one on the board. */
+  const toBoard = (x: number, y: number) => {
+    const box = document.querySelector(".surface")!.getBoundingClientRect();
+    return { x: ((x - box.left) / box.width) * W, y: ((y - box.top) / box.width) * W };
+  };
+
+  const openSheet = (at: SheetAt) => {
+    finish();
+    setHolding(undefined);
+    if (canWrite) setSheet(at);
+  };
+
+  const stick = (look: Look, x: number, y: number) => {
+    if (!canWrite) return;
+    if ((doc?.items?.length ?? 0) >= MAX_ITEMS) {
+      setHolding(undefined);
+      setNotice({ text: "The board is full of stickers and post-its. Remove one first." });
+      return;
+    }
+    const id = newId();
+    send({ t: "stick", id, ...look, ...within(look.kind, x, y) });
+    if (look.kind !== "note") return;
+    setHolding(undefined); // one at a time: a post-it is there to be written on
+    writeOn(id, "text");
+  };
+  const stickAround = (look: Look, x: number, y: number) => {
+    const half = sizeOf(look.kind) / 2;
+    stick(look, x - half, y - half);
+  };
+  useEscape(holding !== undefined, () => setHolding(undefined));
+
+  const thingItems = (i: Thing): Item[] => [
+    ...(i.kind === "note"
+      ? [{ icon: <PencilIcon />, label: "Write on it", run: () => writeOn(i.id, "text", i.text) }]
+      : []),
+    {
+      icon: <DeleteIcon />,
+      label: i.kind === "note" ? "Remove post-it" : "Remove sticker",
+      run: () => send({ t: "peel", id: i.id }),
+    },
+  ];
+
   const askErase = (id: string) => setDialog({ remove: "line", id });
   const ask = typeof dialog === "object" ? dialog : undefined;
 
@@ -279,7 +349,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     return squeezed ? line.pos : pos;
   };
 
-  const items = ({ cell, rect, beside }: Placed["cells"][number]): Item[] => {
+  const cellItems = ({ cell, rect, beside }: Placed["cells"][number]): Item[] => {
     const line = (name: "row" | "column"): Item => {
       const dir = LINE_FOR[name];
       return {
@@ -293,6 +363,11 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
       line("row"),
       line("column"),
       { icon: <TitleIcon />, label: cell.title ? "Edit title" : "Add title", run: () => write(cell, "title") },
+      {
+        icon: <StickerIcon />,
+        label: "Add sticker or post-it",
+        run: () => menu && openSheet({ x: menu.x, y: menu.y, spot: toBoard(menu.x, menu.y) }),
+      },
     ];
     if (!isEmpty(cell)) {
       list.push({
@@ -362,6 +437,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         onCaret={setCaret}
         onMenu={(x, y) => openMenu(editing.id, x, y)}
         onDone={(e) => {
+          if (now.current?.id !== editing.id) return; // a new post-it already took over
           const cell = cellAt(editing.id)?.cell;
           if (e === "enter" && cell) write(cell, "text");
           else finish();
@@ -374,7 +450,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   }
 
   const surface = (
-    <Surface view={view} smudges={doc?.smudges} editing={editing} editor={editor}>
+    <Surface view={view} smudges={doc?.smudges} items={items} editing={editing} editor={editor}>
       {ghost && menuCell && (
         <Stroke
           seed="ghost"
@@ -425,7 +501,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             drag={
               canWrite && view.lines.length > 0 && !(compact && editing)
                 ? {
-                    start: finish,
+                    start: () => finish(),
                     move: (x, y, box) => dragCell(cell.id, x, y, box, rect, scale),
                     end: dropCell,
                     cancel: () => setMoving(undefined),
@@ -435,7 +511,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             onKeyDown={(e) => {
               if (e.key === "Enter" && e.target === e.currentTarget) {
                 e.preventDefault(); // or the Enter lands in the editor
-                write(cell, "text");
+                if (holding) stickAround(holding, rect.x + rect.w / 2, rect.y + rect.h / 2);
+                else write(cell, "text");
               }
             }}
           >
@@ -448,6 +525,102 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
           </Pressable>
         );
       })}
+      {/* In a fixed order, so that one which moves to the top keeps the keyboard. */}
+      {items
+        ?.map((item, layer) => ({ item, layer }))
+        .sort((a, b) => (a.item.id < b.item.id ? -1 : 1))
+        .map(({ item, layer }) => {
+          const note = item.kind === "note";
+          // Large enough for a finger, even if the board is small.
+          const size = Math.max(sizeOf(item.kind) * scale, compact ? 36 : 0);
+          const off = (size - sizeOf(item.kind) * scale) / 2;
+          const style = { left: item.x * scale - off, top: item.y * scale - off, width: size, height: size, zIndex: 2 + layer };
+          if (editing?.id === item.id) {
+            const l = layoutNote(editing.text);
+            return (
+              <div
+                key={item.id}
+                className="thing"
+                style={style}
+                onMouseDown={(e) => !(e.target instanceof HTMLTextAreaElement) && e.preventDefault()}
+              >
+                <div className="zoomed" style={{ transform: `scale(${scale})` }}>
+                  <div className="block" style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
+                    {editor(l)}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+          const writer = people.find((x) => x.writing === item.id && x.conn !== me?.conn);
+          return (
+            <Pressable
+              key={item.id}
+              className={`thing${canWrite ? " open" : ""}${menu?.id === item.id ? " picked" : ""}${carrying?.id === item.id ? " lifted" : ""}${canWrite || note ? "" : " fixed"}`}
+              style={style}
+              role="group"
+              aria-label={`${nameOf(item)}${item.text ? `: ${item.text.text}` : ""}`}
+              aria-description={canWrite ? "Arrow keys move it, Delete removes it." : undefined}
+              tabIndex={canWrite ? 0 : -1}
+              onMouseDown={(e) => compact && editing && e.preventDefault()}
+              onPress={(x, y) => {
+                if (canWrite && note) writeOn(item.id, "text", item.text, { x, y });
+                else if (canWrite) openMenu(item.id, x, y);
+                else if (compact) setReading(reading ? undefined : item.id);
+              }}
+              onMenu={(x, y) => openMenu(item.id, x, y)}
+              onPointerMoveCapture={(e) => {
+                if (e.pointerType === "mouse" && !e.buttons)
+                  hoverOver(item.id, item.text && "text", e.clientX, e.clientY);
+              }}
+              onPointerDownCapture={forget}
+              onMouseLeave={() => {
+                forget();
+                hover.current = undefined;
+              }}
+              drag={
+                canWrite && !(compact && editing)
+                  ? {
+                      start: (x, y) => {
+                        finish();
+                        const p = toBoard(x, y);
+                        grab.current = { x: p.x - item.x, y: p.y - item.y };
+                      },
+                      move: (x, y) => {
+                        const p = toBoard(x, y);
+                        setCarrying({ id: item.id, ...within(item.kind, p.x - grab.current.x, p.y - grab.current.y) });
+                      },
+                      end: () => {
+                        if (carrying) send({ t: "shift", ...carrying });
+                        setCarrying(undefined);
+                      },
+                      cancel: () => setCarrying(undefined),
+                    }
+                  : undefined
+              }
+              onKeyDown={(e) => {
+                if (!canWrite) return;
+                const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] ?? [0, 0];
+                if (dx || dy) {
+                  e.preventDefault();
+                  send({ t: "shift", id: item.id, ...within(item.kind, item.x + dx * 20, item.y + dy * 20) });
+                } else if (e.key === "Delete" || e.key === "Backspace") {
+                  send({ t: "peel", id: item.id });
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  const box = e.currentTarget.getBoundingClientRect();
+                  if (note) writeOn(item.id, "text", item.text);
+                  else openMenu(item.id, box.left + box.width / 2, box.top + box.height / 2);
+                }
+              }}
+            >
+              {writer && <span className="writer">{writer.name} is writing</span>}
+            </Pressable>
+          );
+        })}
+      {holding && canWrite && (
+        <Stamp look={holding} scale={scale} onStamp={(x, y) => stick(holding, x, y)} onCancel={() => setHolding(undefined)} />
+      )}
       {moving?.drop && (
         <div
           className={`drop${moving.drop.problem ? " bad" : ""}`}
@@ -484,8 +657,12 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
 
   // On a phone the whole board is too small to read, so it zooms in on one space.
   const close = compact ? cellAt(editing?.id ?? reading ?? "") : undefined;
+  const closeNote = compact ? itemAt(editing?.id ?? reading ?? "") : undefined;
   let focus: Focus | undefined = close && { rect: close.rect };
-  if (close && editing) {
+  if (closeNote) {
+    const r = itemRect(closeNote);
+    focus = { rect: { x: r.x - 15, y: r.y - 15, w: r.w + 30, h: r.h + 30 } };
+  } else if (close && editing) {
     const title = editing.field === "title";
     const l = layout(close.cell, close.rect, title);
     const block = title ? l.title : l.text;
@@ -507,11 +684,13 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             canWrite={me !== undefined && me.role !== "viewer"}
             hint={canWrite && !compact && view?.lines.length === 0 && !editing && !notice}
             color={color}
+            holding={holding !== undefined}
+            onStickers={(x, y) => (holding ? setHolding(undefined) : openSheet({ x, y }))}
             people={people}
             writing={
               compact && editing
                 ? {
-                    field: editing.field,
+                    field: closeNote ? undefined : editing.field,
                     onField: (f) => close && write(close.cell, f),
                     onDone: finish,
                   }
@@ -545,20 +724,53 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         </div>
       )}
 
-      {menu && (menuCell || menuLine) && (
+      {sheet && (
+        <Popup
+          x={sheet.x}
+          y={sheet.y - area.top}
+          atBottom={compact}
+          name="Stickers and post-its"
+          onClose={() => setSheet(undefined)}
+        >
+          <Sheet
+            onPick={(look) => {
+              setSheet(undefined);
+              if (sheet.spot) stickAround(look, sheet.spot.x, sheet.spot.y);
+              else {
+                setNotice(undefined);
+                setHolding(look);
+              }
+            }}
+          />
+        </Popup>
+      )}
+
+      {menu && (menuCell || menuLine || menuItem) && (
         <Menu
           x={menu.x}
           y={menu.y - area.top}
           atBottom={compact}
-          name={menuCell ? (menuCell.cell.title?.text ?? menuCell.cell.text?.text.split("\n")[0] ?? "Empty space") : "Line"}
+          name={
+            menuCell
+              ? (menuCell.cell.title?.text ?? menuCell.cell.text?.text.split("\n")[0] ?? "Empty space")
+              : menuItem
+                ? nameOf(menuItem)
+                : "Line"
+          }
           about={
-            menuCell &&
-            !isEmpty(menuCell.cell) && <WrittenBy board={p.id} by={authors(menuCell.cell)} me={p.user.id} />
+            menuItem?.text ? (
+              <WrittenBy board={p.id} by={authors(menuItem)} me={p.user.id} />
+            ) : (
+              menuCell &&
+              !isEmpty(menuCell.cell) && <WrittenBy board={p.id} by={authors(menuCell.cell)} me={p.user.id} />
+            )
           }
           items={
             menuCell
-              ? items(menuCell)
-              : [{ icon: <EraseIcon />, label: "Erase line", run: () => askErase(menu.id) }]
+              ? cellItems(menuCell)
+              : menuItem
+                ? thingItems(menuItem)
+                : [{ icon: <EraseIcon />, label: "Erase line", run: () => askErase(menu.id) }]
           }
           onClose={closeMenu}
         />
@@ -569,6 +781,12 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
       )}
 
       {live.status === "connecting" && doc && <div className="notice">Reconnecting…</div>}
+      {ready && holding && !notice && (
+        <div className="notice" role="status">
+          {`${compact ? "Tap" : "Click"} the board to stick it on.`}
+          <button onClick={() => setHolding(undefined)}>{holding.kind === "note" ? "Cancel" : "Done"}</button>
+        </div>
+      )}
       {ready && notice && (
         <div className="notice" role="status">
           {notice.text}
@@ -649,19 +867,18 @@ interface Item {
   onHover?(on: boolean): void;
 }
 
-function Menu(p: {
+/** A panel that opens where it was asked for, or on phones at the bottom of the screen. */
+function Popup(p: {
   x: number;
   y: number;
   /** On phones it opens within reach of the thumb, not under the finger. */
   atBottom: boolean;
   name: string;
-  /** A line under the items, for what there is to know. */
-  about?: ReactNode;
-  items: Item[];
   onClose(): void;
+  onPointerDown?(): void;
+  children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const pressed = useRef(false);
   const [at, setAt] = useState({ left: p.x, top: p.y });
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -683,7 +900,7 @@ function Menu(p: {
         className={`menu${p.atBottom ? " low" : ""}`}
         role="menu"
         aria-label={p.name}
-        onPointerDown={() => (pressed.current = true)}
+        onPointerDown={p.onPointerDown}
         tabIndex={-1}
         style={p.atBottom ? undefined : at}
         onKeyDown={(e) => {
@@ -691,7 +908,7 @@ function Menu(p: {
             e.preventDefault();
             p.onClose();
           }
-          const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+          const step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1 }[e.key];
           if (!step) return;
           e.preventDefault();
           const all = [...e.currentTarget.querySelectorAll("button")];
@@ -700,27 +917,42 @@ function Menu(p: {
         }}
       >
         {p.atBottom && <p className="menuname">{p.name}</p>}
-        {p.items.map((i) => (
-          <button
-            key={i.label}
-            role="menuitem"
-            onPointerEnter={() => i.onHover?.(true)}
-            onPointerLeave={() => i.onHover?.(false)}
-            onFocus={() => i.onHover?.(true)}
-            onBlur={() => i.onHover?.(false)}
-            onClick={(e) => {
-              // The finger whose long press opened this menu may lift on top of an item.
-              if (e.detail > 0 && !pressed.current) return;
-              p.onClose();
-              i.run();
-            }}
-          >
-            {i.icon} {i.label}
-          </button>
-        ))}
-        {p.about && <p className="about">{p.about}</p>}
+        {p.children}
       </div>
     </div>
+  );
+}
+
+interface MenuProps extends Omit<Parameters<typeof Popup>[0], "children"> {
+  items: Item[];
+  /** A line under the items, for what there is to know. */
+  about?: ReactNode;
+}
+
+function Menu({ items, about, ...p }: MenuProps) {
+  const pressed = useRef(false);
+  return (
+    <Popup {...p} onPointerDown={() => (pressed.current = true)}>
+      {items.map((i) => (
+        <button
+          key={i.label}
+          role="menuitem"
+          onPointerEnter={() => i.onHover?.(true)}
+          onPointerLeave={() => i.onHover?.(false)}
+          onFocus={() => i.onHover?.(true)}
+          onBlur={() => i.onHover?.(false)}
+          onClick={(e) => {
+            // The finger whose long press opened this menu may lift on top of an item.
+            if (e.detail > 0 && !pressed.current) return;
+            p.onClose();
+            i.run();
+          }}
+        >
+          {i.icon} {i.label}
+        </button>
+      ))}
+      {about && <p className="about">{about}</p>}
+    </Popup>
   );
 }
 
@@ -730,7 +962,8 @@ interface PressProps extends HTMLAttributes<HTMLDivElement> {
   onPress(x: number, y: number, box: DOMRect): void;
   onMenu(x: number, y: number): void;
   drag?: {
-    start(): void;
+    /** Where it was grabbed, on the screen. */
+    start(x: number, y: number): void;
     move(x: number, y: number, box: DOMRect): void;
     end(): void;
     cancel(): void;
@@ -791,7 +1024,7 @@ function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
           if (Math.hypot(e.clientX - f.x, e.clientY - f.y) < 8) return;
           held.current = true; // so that letting go doesn't count as a click
           setDragging(true);
-          drag.start();
+          drag.start(f.x, f.y);
         }
         drag.move(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
       }}
