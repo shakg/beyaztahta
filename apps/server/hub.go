@@ -26,6 +26,8 @@ type Op struct {
 	Text  string  `json:"text"`
 	Color string  `json:"color"`
 	Pos   float64 `json:"pos"`
+	To    string  `json:"to"`   // place: the cell to move next to
+	Side  string  `json:"side"` // place: left, right, top, bottom or swap
 }
 
 type Person struct {
@@ -48,7 +50,7 @@ type Room struct {
 	version int
 	clients map[*Client]bool
 
-	// The board just before the last erase. Only the client that erased can
+	// The board just before the last erase or move. Only the client that did it can
 	// bring it back, and only while nothing else has changed.
 	undo        []byte
 	undoVersion int
@@ -224,12 +226,12 @@ func (h *Hub) handle(boardID string, c *Client, op Op) {
 	r.version++
 	r.undo = nil
 	switch op.T {
-	case "eraseLine", "eraseCell", "deleteCell", "wipe":
+	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place":
 		r.undo, r.undoVersion, r.undoBy = before, r.version, c
 	}
 	r.broadcast(r.state())
 	if r.undo != nil {
-		c.push(map[string]any{"t": "erased", "v": r.version})
+		c.push(map[string]any{"t": "undoable", "op": op.T})
 	}
 }
 
@@ -238,6 +240,12 @@ func (r *Room) apply(c *Client, op Op) error {
 	case "split", "write", "eraseCell", "deleteCell":
 		if name := r.writer(op.ID, c); name != "" {
 			return opError(name + " is writing here.")
+		}
+	case "place":
+		for _, id := range []string{op.ID, op.To} {
+			if name := r.writer(id, c); name != "" {
+				return opError(name + " is writing here.")
+			}
 		}
 	case "move", "eraseLine":
 		n, _ := r.doc.find(op.ID)
@@ -266,6 +274,8 @@ func (r *Room) apply(c *Client, op Op) error {
 		return r.doc.eraseCell(op.ID)
 	case "deleteCell":
 		return r.doc.deleteCell(op.ID)
+	case "place":
+		return r.doc.place(op.ID, op.To, op.Side)
 	case "wipe":
 		r.doc.wipe()
 		return nil

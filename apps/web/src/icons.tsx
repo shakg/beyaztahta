@@ -16,6 +16,11 @@ export const DeleteIcon = () => (
     <path d="M4 7h16M9.500 7V4h5v3M6.500 7l1 13h9l1-13M10.500 11v5M13.500 11v5" />
   </Icon>
 );
+export const GripIcon = () => (
+  <Icon>
+    <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" strokeWidth="2.8" />
+  </Icon>
+);
 export const TitleIcon = () => (
   <Icon>
     <path d="M7 5h10M12 5v10M5 20h14" />

@@ -4,8 +4,8 @@ import type { Cell, Rect } from "./board";
 // past the last one, the space is full.
 const TEXT_SIZES = [54, 46, 40, 34, 29, 25];
 const TITLE_SIZES = [68, 58, 48, 40, 34, 28];
-const PAD_X = 30;
-const PAD_Y = 22;
+const PAD_X = 18;
+const PAD_Y = 12;
 
 let ruler: HTMLDivElement | undefined;
 let cache = new Map<string, number>();

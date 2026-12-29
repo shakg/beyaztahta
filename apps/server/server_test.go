@@ -87,6 +87,59 @@ func TestDeleteCell(t *testing.T) {
 	}
 }
 
+func TestPlace(t *testing.T) {
+	order := func(d *Doc) string {
+		s := ""
+		d.Root.cells(func(n *Node) { s += n.Text.Text })
+		return s
+	}
+	// Three columns: a | b | c
+	d := newDoc()
+	a := d.Root.ID
+	must(t, d.split(a, "v", "red"))
+	b := d.Root.B.ID
+	must(t, d.split(b, "v", "red"))
+	c := d.Root.B.B.ID
+	for id, text := range map[string]string{a: "a", b: "b", c: "c"} {
+		must(t, d.write(id, "text", text, "black"))
+	}
+
+	must(t, d.place(a, c, "swap"))
+	if order(d) != "cba" {
+		t.Fatalf("swap: %s", order(d))
+	}
+	if _, r := d.find(a); r.X != 1500 {
+		t.Fatalf("swap moved the lines: %+v", r)
+	}
+	must(t, d.place(c, a, "bottom"))
+	if order(d) != "bac" {
+		t.Fatalf("bottom: %s", order(d))
+	}
+	if _, r := d.find(c); r.Y != 500 || r.H != 500 || r.X != 1500 {
+		t.Fatalf("bottom: %+v", r)
+	}
+	must(t, d.place(b, c, "left"))
+	if order(d) != "abc" {
+		t.Fatalf("left: %s", order(d))
+	}
+
+	// No room: nothing may change.
+	must(t, d.split(a, "h", "red"))
+	before, _ := json.Marshal(d)
+	_, r := d.find(a)
+	if r.H >= 2*minCellH {
+		t.Fatalf("the test needs a smaller cell than %v", r.H)
+	}
+	for _, try := range [][3]string{{b, a, "top"}, {b, b, "left"}, {b, a, "middle"}, {b, "gone", "left"}} {
+		if d.place(try[0], try[1], try[2]) == nil {
+			t.Fatalf("accepted %v", try)
+		}
+	}
+	if after, _ := json.Marshal(d); !bytes.Equal(before, after) {
+		t.Fatal("a refused move changed the board")
+	}
+}
+
 func TestLimits(t *testing.T) {
 	d := newDoc()
 	id := d.Root.ID
