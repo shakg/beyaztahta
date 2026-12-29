@@ -125,12 +125,12 @@ dialog:has(> .sheet > .settings) {
   font-size: 13.500px;
   color: #586468;
 }
-.settings .line {
+.settings .fieldrow {
   display: flex;
   gap: 8px;
 }
-.settings .line > input,
-.settings .line > .wide {
+.settings .fieldrow > input,
+.settings .fieldrow > .wide {
   flex: 1;
 }
 .settings select {

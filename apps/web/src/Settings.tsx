@@ -144,7 +144,7 @@ export function Settings(p: Props) {
           <section>
             <h3>Add a person</h3>
             <form
-              className="line invite"
+              className="fieldrow invite"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (await setMember(email, role)) setEmail("");
@@ -168,7 +168,7 @@ export function Settings(p: Props) {
           </section>
           <section>
             <h3>Board link</h3>
-            <div className="line">
+            <div className="fieldrow">
               <select
                 className="wide"
                 aria-label="What anyone with the link can do"
@@ -244,7 +244,7 @@ export function Settings(p: Props) {
           <section>
             <h3>Board name</h3>
             <form
-              className="line"
+              className="fieldrow"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (await run(() => api("PATCH", path, { name }))) p.onChange();
@@ -282,7 +282,7 @@ export function Settings(p: Props) {
         <section>
           <h3>New board</h3>
           <form
-            className="line"
+            className="fieldrow"
             onSubmit={(e) => {
               e.preventDefault();
               void attempt(async () => {
