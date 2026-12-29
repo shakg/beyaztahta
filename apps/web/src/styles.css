@@ -124,13 +124,31 @@ button {
   background: var(--board);
   box-shadow: 0 0 0 1px #6f797d;
 }
+.pane {
+  height: 100%;
+  overflow: hidden;
+  overflow: clip;
+}
+.pane.half {
+  overflow: auto hidden;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+}
+.pane.half::-webkit-scrollbar {
+  display: none;
+}
+.all {
+  position: relative;
+  overflow: hidden;
+  overflow: clip;
+}
 .surface {
   position: absolute;
   transform-origin: 0 0;
 }
 .shine {
-  position: absolute;
-  inset: 0;
+  position: sticky; /* the light stays put when the board moves under it */
+  left: 0;
   pointer-events: none;
   background:
     linear-gradient(112deg, #0000 22%, #dfe8ea59 30%, #dfe8ea26 41%, #0000 47%, #0000 68%, #dfe8ea40 74%, #0000 80%),
@@ -531,15 +549,22 @@ button {
 .handle:focus-visible::after {
   opacity: 1;
 }
+/* Small, to keep the writing readable. What a finger can grab around it is larger. */
 .compact .handle::after {
-  width: 8px;
-  background: #1b6fd0;
-  box-shadow: 0 0 0 2px var(--board);
+  width: 4px;
+  height: 20px;
+  box-shadow: 0 0 0 1px var(--board);
   opacity: 1;
 }
 .compact .handle.h::after {
-  width: 34px;
-  height: 8px;
+  width: 20px;
+  height: 4px;
+}
+.pane.half :is(.cell, .thing, .stamp) {
+  touch-action: pan-x pinch-zoom;
+}
+.pane.half .handle.h {
+  touch-action: pan-x;
 }
 .grip {
   position: absolute;
@@ -952,6 +977,60 @@ button {
 /* A finger hides what is under it, so the label rides above. */
 .compact .carried {
   transform: translate(-50%, calc(-100% - 30px));
+}
+/* Held upright: half of the board at twice the size, and all of it in small below. */
+.compact.upright .wall {
+  height: calc(100vw + 32px);
+}
+.minimap {
+  position: relative;
+  flex: none;
+  width: min(100% - 24px, 340px, max(200px, (100dvh - 100vw - 140px) * 2));
+  aspect-ratio: 2;
+  margin: 8px auto 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--board);
+  box-shadow:
+    0 0 0 3px var(--alu),
+    0 0 0 4px #7d878b,
+    0 4px 10px 3px #1b2a2c40;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.whole {
+  position: absolute;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.whole i {
+  position: absolute;
+  background: var(--ink);
+}
+.words {
+  color: var(--ink);
+  overflow: hidden;
+}
+.lens {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 2px #1b6fd0,
+    0 0 0 400px #1b2a2c38;
+}
+.upright .hint {
+  margin: 14px auto 0;
+  max-width: 350px;
+  font-size: 14px;
+}
+@media (max-height: 600px) {
+  .upright .hint {
+    display: none;
+  }
 }
 /* Up close: the board takes all the room above the keyboard. */
 .compact.close .wall {

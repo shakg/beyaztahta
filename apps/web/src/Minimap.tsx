@@ -1,0 +1,138 @@
+import { memo, useLayoutEffect, useRef, type RefObject } from "react";
+import { H, W, type Cell, type Ink, type Placed, type Rect } from "./board";
+import { layout, layoutNote, type Block } from "./fit";
+import { NOTE, sizeOf, type Item } from "./items";
+import { Picture } from "./Sticky";
+
+// Plain text and boxes, without the ink filter or a node per letter: it is too small to tell.
+
+function Words({ ink, block }: { ink: Ink; block: Block }) {
+  return (
+    <div
+      className={`hand block words ${ink.color}`}
+      style={{ left: block.x, top: block.y, width: block.w, height: block.h, fontSize: block.size, textAlign: block.align }}
+    >
+      {ink.text}
+    </div>
+  );
+}
+
+const Space = memo(
+  function Space({ cell, rect }: { cell: Cell; rect: Rect }) {
+    const l = layout(cell, rect);
+    return (
+      <>
+        {cell.title && <Words ink={cell.title} block={l.title} />}
+        {cell.text && <Words ink={cell.text} block={l.text} />}
+      </>
+    );
+  },
+  (a, b) =>
+    a.cell === b.cell && a.rect.x === b.rect.x && a.rect.y === b.rect.y && a.rect.w === b.rect.w && a.rect.h === b.rect.h,
+);
+
+const Thing = memo(function Thing({ item }: { item: Item }) {
+  const size = sizeOf(item);
+  return (
+    <div className="block" style={{ left: item.x, top: item.y, width: size, height: size }}>
+      <Picture kind={item.kind} paper={item.paper} />
+      {item.kind === "note" && item.text && (
+        <div className="zoomed" style={{ transform: `scale(${size / NOTE})` }}>
+          <Words ink={item.text} block={layoutNote(item.text.text)} />
+        </div>
+      )}
+    </div>
+  );
+});
+
+const THICK = 9;
+
+/** The whole board, small. The lens is the part on show: drag it, or tap where to go. */
+export function Minimap(p: { pane: RefObject<HTMLDivElement | null>; view?: Placed; items?: Item[] }) {
+  const map = useRef<HTMLDivElement>(null);
+  const whole = useRef<HTMLDivElement>(null);
+  const lens = useRef<HTMLDivElement>(null);
+  /** How far into the lens it was grabbed. */
+  const grab = useRef<number>(undefined);
+
+  // Straight to the page, not through the state: this runs for every frame of a swipe.
+  useLayoutEffect(() => {
+    const pane = p.pane.current!;
+    const follow = () => {
+      const { scrollLeft, scrollWidth, clientWidth } = pane;
+      if (!scrollWidth) return;
+      lens.current!.style.left = `${(scrollLeft / scrollWidth) * 100}%`;
+      lens.current!.style.width = `${(clientWidth / scrollWidth) * 100}%`;
+      map.current!.ariaValueNow = String(Math.round((scrollLeft / Math.max(1, scrollWidth - clientWidth)) * 100));
+    };
+    const fit = () => {
+      whole.current!.style.transform = `scale(${map.current!.clientWidth / W})`;
+      follow();
+    };
+    fit();
+    // Or the browser takes a drag here for a fling, and ignores the next tap to stop it.
+    const mine = (e: TouchEvent) => e.preventDefault();
+    map.current!.addEventListener("touchmove", mine, { passive: false });
+    pane.addEventListener("scroll", follow, { passive: true });
+    const watch = new ResizeObserver(fit);
+    watch.observe(map.current!);
+    watch.observe(pane);
+    watch.observe(pane.firstElementChild!);
+    return () => {
+      pane.removeEventListener("scroll", follow);
+      watch.disconnect();
+    };
+  }, []);
+
+  const go = (x: number) => {
+    const box = map.current!.getBoundingClientRect();
+    const pane = p.pane.current!;
+    pane.scrollLeft = ((x - box.left - grab.current!) / box.width) * pane.scrollWidth;
+  };
+
+  return (
+    <div
+      ref={map}
+      className="minimap"
+      role="slider"
+      tabIndex={0}
+      aria-label="Part of the board on show"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      onPointerDown={(e) => {
+        if (!e.isPrimary || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const box = lens.current!.getBoundingClientRect();
+        const inside = e.clientX >= box.left && e.clientX <= box.right;
+        grab.current = inside ? e.clientX - box.left : box.width / 2;
+        go(e.clientX);
+      }}
+      onPointerMove={(e) => grab.current !== undefined && go(e.clientX)}
+      onPointerUp={() => (grab.current = undefined)}
+      onPointerCancel={() => (grab.current = undefined)}
+      onKeyDown={(e) => {
+        const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        p.pane.current!.scrollLeft += by * 60;
+      }}
+    >
+      <div ref={whole} className="whole" style={{ width: W, height: H }} aria-hidden="true">
+        {p.view?.lines.map(({ line, rect }) => (
+          <i
+            key={line.id}
+            className={line.color}
+            style={
+              line.dir === "v"
+                ? { left: line.pos - THICK / 2, top: rect.y, width: THICK, height: rect.h }
+                : { left: rect.x, top: line.pos - THICK / 2, width: rect.w, height: THICK }
+            }
+          />
+        ))}
+        {p.view?.cells.map(({ cell, rect }) => <Space key={cell.id} cell={cell} rect={rect} />)}
+        {p.items?.map((i) => <Thing key={i.id} item={i} />)}
+      </div>
+      <div ref={lens} className="lens" />
+    </div>
+  );
+}
