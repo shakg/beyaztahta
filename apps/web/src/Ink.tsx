@@ -32,7 +32,14 @@ export const Writing = memo(function Writing(p: { text: string; color: Color; si
         const { off, wet } = sway[i];
         if (ch === "\n" || ch === " ") return ch;
         return (
-          <span key={i} style={{ top: `${off.toFixed(3)}em`, opacity: wet.toFixed(2) }}>
+          // Paler through its colour: opacity would give every letter a layer of its own.
+          <span
+            key={i}
+            style={{
+              top: `${off.toFixed(3)}em`,
+              color: wet < 1 ? `color-mix(in srgb, var(--ink) ${Math.round(wet * 100)}%, transparent)` : undefined,
+            }}
+          >
             {ch}
           </span>
         );

@@ -210,14 +210,11 @@ button {
   width: 0;
   height: 0;
 }
-.lines {
+.line {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
   filter: url(#marker);
 }
-.lines path,
+.line path,
 .underline path {
   fill: none;
   stroke: var(--ink);
@@ -236,11 +233,11 @@ button {
 .underline path {
   stroke-width: 5.5;
 }
-.lines .drawn {
+.line .drawn {
   stroke-dasharray: 1;
   animation: draw 0.55s cubic-bezier(0.5, 0, 0.3, 1) backwards;
 }
-.lines .ghost {
+.line .ghost {
   opacity: 0.25;
 }
 @keyframes draw {
