@@ -1,4 +1,4 @@
-module github.com/shakg/whiteb/apps/server
+module github.com/shakg/beyaztahta/apps/server
 
 go 1.27.5
 
