@@ -120,6 +120,7 @@ button {
 .glass {
   position: relative;
   overflow: hidden;
+  overflow: clip; /* or the browser scrolls it to follow the caret, which the zoom already does */
   background: var(--board);
   box-shadow: 0 0 0 1px #6f797d;
 }
@@ -292,7 +293,7 @@ button {
   touch-action: pinch-zoom;
   outline-offset: -4px;
 }
-.app:not(.compact) .cell.busy {
+.overlay .cell.busy {
   pointer-events: none;
 }
 .cell.picked {
@@ -678,7 +679,7 @@ button {
   margin: -9px -11px -9px 0;
   padding: 12px;
 }
-.compact.writing .notice {
+.compact.close .notice {
   top: 20px;
   bottom: auto;
 }
@@ -686,26 +687,54 @@ button {
 .compact .carried {
   transform: translate(-50%, calc(-100% - 30px));
 }
-.compact.cramped.app {
-  flex-direction: column;
-}
-.compact.cramped .panel {
+/* Up close: the board takes all the room above the keyboard. */
+.compact.close .wall {
   flex: 1;
-}
-.compact.cramped .wall {
-  flex: none;
   height: auto;
-  margin-top: 10px;
+  align-items: start;
 }
-.compact.cramped .mount {
-  width: calc(100% - 6px) !important;
+.compact.close .tray {
+  min-height: 50px;
 }
-.compact.cramped .frame {
-  display: none;
+.writingbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
 }
-.compact.cramped .tray {
-  margin: 0;
-  border-radius: 6px;
+.writingbar button,
+.writingbar button.primary {
+  height: 38px;
+  padding: 0 10px;
+}
+.compact.close .marker {
+  width: 36px;
+}
+.compact.close .marker .cap {
+  width: 13px;
+}
+@media (max-width: 379px) {
+  .compact.close .marker {
+    width: 30px;
+  }
+}
+.fields {
+  display: flex;
+  border-radius: 8px;
+  background: #1b2a2c26;
+}
+.fields button {
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-weight: 600;
+}
+.fields button[aria-pressed="true"] {
+  background: var(--board);
+  box-shadow: 0 1px 2px #1b2a2c40;
+}
+.panel {
+  flex: 1;
 }
 .panel {
   flex: 1;
@@ -717,94 +746,16 @@ button {
   gap: 8px;
   overflow: auto;
 }
-.space {
-  display: flex;
-  flex: none;
-  width: 100%;
-  max-width: 640px;
-  border-radius: 9px;
-  background: var(--board);
-  box-shadow: 0 1px 2px #1b2a2c40;
-}
-.space button {
-  border: 0;
-  background: none;
-}
-.words {
-  flex: 1;
-  min-width: 0;
-  min-height: 48px;
-  padding: 10px 0 10px 14px;
-  display: grid;
-  align-content: center;
-  gap: 2px;
-  text-align: left;
-}
-.words .hand {
-  color: var(--ink);
-  font-size: 20px;
-}
-.words b.hand {
-  font-size: 24px;
-}
-.blank {
-  color: #586468;
-  font-size: 16px;
-}
-.more-button {
-  flex: none;
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-}
-.composerbar {
-  display: flex;
-  flex: none;
-  justify-content: space-between;
-  width: 100%;
-  max-width: 640px;
-}
-.fields {
-  display: flex;
-  padding: 3px;
-  border-radius: 9px;
-  background: #1b2a2c26;
-}
-.fields button {
-  min-width: 68px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  font-weight: 600;
-}
-.fields button[aria-pressed="true"] {
-  background: var(--board);
-  box-shadow: 0 1px 2px #1b2a2c40;
-}
 .panel .primary {
   height: 44px;
 }
 .hint {
-  max-width: 300px;
-  margin: 8px 0;
+  max-width: 320px;
+  margin: 14px auto;
+  padding: 0 10px;
   font-size: 16px;
   line-height: 1.4;
   text-align: center;
-}
-.composer {
-  width: 100%;
-  max-width: 640px;
-  flex: 1;
-  min-height: 64px;
-  max-height: 220px;
-  padding: 10px 14px;
-  border: 1px solid #7d878b;
-  border-radius: 8px;
-  background: var(--board);
-  color: var(--ink);
-  font-size: 24px;
-  resize: none;
 }
 @media (min-aspect-ratio: 5/4) {
   .compact.app {
@@ -822,22 +773,10 @@ button {
     max-width: 300px;
     margin-right: 0;
   }
-  .compact.cramped.app {
-    flex-direction: row;
-  }
-  .compact.cramped .wall {
-    flex: 0 0 250px;
-    align-self: start;
-  }
-  .compact.cramped .people {
-    display: none;
-  }
-  .fields button {
-    min-width: 48px;
-    padding: 0 9px;
-  }
-  .composerbar .primary {
-    padding: 0 12px;
+  .compact .hint {
+    flex: 0 0 150px;
+    align-self: center;
+    margin: 0 8px 0 4px;
   }
 }
 

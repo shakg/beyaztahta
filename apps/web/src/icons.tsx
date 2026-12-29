@@ -44,11 +44,6 @@ export const CloseIcon = () => (
     <path d="M6 6l12 12M18 6 6 18" />
   </Icon>
 );
-export const MoreIcon = () => (
-  <Icon>
-    <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />
-  </Icon>
-);
 export const PeopleIcon = () => (
   <Icon>
     <circle cx="9" cy="8" r="3.500" />
