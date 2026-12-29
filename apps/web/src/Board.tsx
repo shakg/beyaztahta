@@ -745,11 +745,11 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     focus = { rect: close.rect, size: block.size, caret: caretAt(editing.text, caret, block, title) };
   }
 
-  const half = compact && upright && !focus;
+  const near = compact && upright && !focus;
 
   return (
     <main
-      className={`app${compact ? " compact" : ""}${focus ? " close" : ""}${half ? " upright" : ""}`}
+      className={`app${compact ? " compact" : ""}${focus ? " close" : ""}${near ? " upright" : ""}`}
       style={{ height: area.height, top: area.top }}
     >
       <InkFilter />
@@ -757,7 +757,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         surface={surface}
         overlay={overlay}
         focus={focus}
-        half={half}
+        near={near}
         pane={pane}
         tray={
           <Tray
@@ -793,11 +793,12 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         }
       />
 
-      {half && <Minimap pane={pane} view={view} items={items} />}
+      {near && <Minimap pane={pane} view={view} items={items} />}
 
-      {compact && !focus && (
+      {/* Held upright the board needs the room, so only while it is blank. */}
+      {compact && !focus && (!near || view?.lines.length === 0) && (
         <p className="hint">
-          {half && "Swipe to look around. "}
+          {near && "Swipe to look around. "}
           {canWrite
             ? "Tap a space to write. Hold it to add a row or column, or hold and drag to move it."
             : "Tap a space to read it up close. Hold it to see who wrote it."}
@@ -1163,11 +1164,11 @@ function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
       frame = requestAnimationFrame(tick);
       const { x, y } = finger.current;
       const box = pane.getBoundingClientRect();
-      const past = Math.min(0, x - box.left - EDGE) + Math.max(0, x - box.right + EDGE);
-      if (!past) return;
-      const was = pane.scrollLeft;
-      pane.scrollLeft += Math.max(-10, Math.min(past / 3, 10));
-      if (pane.scrollLeft !== was) dragNow.current?.move(x, y, el.current!.getBoundingClientRect());
+      const by = (at: number, from: number, to: number) =>
+        Math.max(-10, Math.min((Math.min(0, at - from - EDGE) + Math.max(0, at - to + EDGE)) / 3, 10));
+      const { scrollLeft, scrollTop } = pane;
+      pane.scrollBy(by(x, box.left, box.right), by(y, box.top, box.bottom));
+      if (pane.scrollLeft !== scrollLeft || pane.scrollTop !== scrollTop) dragNow.current?.move(x, y, el.current!.getBoundingClientRect());
     };
     tick();
     return () => cancelAnimationFrame(frame);

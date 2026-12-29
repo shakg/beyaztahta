@@ -49,21 +49,25 @@ const THICK = 9;
 
 /** The whole board, small. The lens is the part on show: drag it, or tap where to go. */
 export function Minimap(p: { pane: RefObject<HTMLDivElement | null>; view?: Placed; items?: Item[] }) {
+  /** Larger than the map, so that a finger finds it. */
+  const area = useRef<HTMLDivElement>(null);
   const map = useRef<HTMLDivElement>(null);
   const whole = useRef<HTMLDivElement>(null);
   const lens = useRef<HTMLDivElement>(null);
   /** How far into the lens it was grabbed. */
-  const grab = useRef<number>(undefined);
+  const grab = useRef<{ x: number; y: number }>(undefined);
 
   // Straight to the page, not through the state: this runs for every frame of a swipe.
   useLayoutEffect(() => {
     const pane = p.pane.current!;
     const follow = () => {
-      const { scrollLeft, scrollWidth, clientWidth } = pane;
-      if (!scrollWidth) return;
+      const { scrollLeft, scrollTop, scrollWidth, scrollHeight, clientWidth, clientHeight } = pane;
+      if (!scrollWidth || !scrollHeight) return;
       lens.current!.style.left = `${(scrollLeft / scrollWidth) * 100}%`;
+      lens.current!.style.top = `${(scrollTop / scrollHeight) * 100}%`;
+      lens.current!.style.height = `${(clientHeight / scrollHeight) * 100}%`;
       lens.current!.style.width = `${(clientWidth / scrollWidth) * 100}%`;
-      map.current!.ariaValueNow = String(Math.round((scrollLeft / Math.max(1, scrollWidth - clientWidth)) * 100));
+      area.current!.ariaValueNow = String(Math.round((scrollLeft / Math.max(1, scrollWidth - clientWidth)) * 100));
     };
     const fit = () => {
       whole.current!.style.transform = `scale(${map.current!.clientWidth / W})`;
@@ -72,7 +76,7 @@ export function Minimap(p: { pane: RefObject<HTMLDivElement | null>; view?: Plac
     fit();
     // Or the browser takes a drag here for a fling, and ignores the next tap to stop it.
     const mine = (e: TouchEvent) => e.preventDefault();
-    map.current!.addEventListener("touchmove", mine, { passive: false });
+    area.current!.addEventListener("touchmove", mine, { passive: false });
     pane.addEventListener("scroll", follow, { passive: true });
     const watch = new ResizeObserver(fit);
     watch.observe(map.current!);
@@ -84,15 +88,17 @@ export function Minimap(p: { pane: RefObject<HTMLDivElement | null>; view?: Plac
     };
   }, []);
 
-  const go = (x: number) => {
+  const go = (x: number, y: number) => {
     const box = map.current!.getBoundingClientRect();
     const pane = p.pane.current!;
-    pane.scrollLeft = ((x - box.left - grab.current!) / box.width) * pane.scrollWidth;
+    const { x: gx, y: gy } = grab.current!;
+    pane.scrollLeft = ((x - box.left - gx) / box.width) * pane.scrollWidth;
+    pane.scrollTop = ((y - box.top - gy) / box.height) * pane.scrollHeight;
   };
 
   return (
     <div
-      ref={map}
+      ref={area}
       className="minimap"
       role="slider"
       tabIndex={0}
@@ -103,36 +109,40 @@ export function Minimap(p: { pane: RefObject<HTMLDivElement | null>; view?: Plac
         if (!e.isPrimary || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         const box = lens.current!.getBoundingClientRect();
-        const inside = e.clientX >= box.left && e.clientX <= box.right;
-        grab.current = inside ? e.clientX - box.left : box.width / 2;
-        go(e.clientX);
+        const { clientX: x, clientY: y } = e;
+        const inside = x >= box.left && x <= box.right;
+        grab.current = { x: inside ? x - box.left : box.width / 2, y: y - box.top };
+        if (y < box.top || y > box.bottom) grab.current.y = box.height / 2;
+        go(x, y);
       }}
-      onPointerMove={(e) => grab.current !== undefined && go(e.clientX)}
+      onPointerMove={(e) => grab.current !== undefined && go(e.clientX, e.clientY)}
       onPointerUp={() => (grab.current = undefined)}
       onPointerCancel={() => (grab.current = undefined)}
       onKeyDown={(e) => {
-        const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+        const by = { ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60] }[e.key];
         if (!by) return;
         e.preventDefault();
-        p.pane.current!.scrollLeft += by * 60;
+        p.pane.current!.scrollBy(by[0], by[1]);
       }}
     >
-      <div ref={whole} className="whole" style={{ width: W, height: H }} aria-hidden="true">
-        {p.view?.lines.map(({ line, rect }) => (
-          <i
-            key={line.id}
-            className={line.color}
-            style={
-              line.dir === "v"
-                ? { left: line.pos - THICK / 2, top: rect.y, width: THICK, height: rect.h }
-                : { left: rect.x, top: line.pos - THICK / 2, width: rect.w, height: THICK }
-            }
-          />
-        ))}
-        {p.view?.cells.map(({ cell, rect }) => <Space key={cell.id} cell={cell} rect={rect} />)}
-        {p.items?.map((i) => <Thing key={i.id} item={i} />)}
+      <div ref={map} className="map">
+        <div ref={whole} className="whole" style={{ width: W, height: H }} aria-hidden="true">
+          {p.view?.lines.map(({ line, rect }) => (
+            <i
+              key={line.id}
+              className={line.color}
+              style={
+                line.dir === "v"
+                  ? { left: line.pos - THICK / 2, top: rect.y, width: THICK, height: rect.h }
+                  : { left: rect.x, top: line.pos - THICK / 2, width: rect.w, height: THICK }
+              }
+            />
+          ))}
+          {p.view?.cells.map(({ cell, rect }) => <Space key={cell.id} cell={cell} rect={rect} />)}
+          {p.items?.map((i) => <Thing key={i.id} item={i} />)}
+        </div>
+        <div ref={lens} className="lens" />
       </div>
-      <div ref={lens} className="lens" />
     </div>
   );
 }

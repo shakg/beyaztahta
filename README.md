@@ -1,6 +1,6 @@
 # beyaztahta
 
-A digital twin of a real 200 x 100 cm whiteboard. It fits the screen, it doesn't scroll (phones show half at a time), and when it's full you erase something.
+A digital twin of a real 200 x 100 cm whiteboard. It fits the screen, it doesn't scroll (phones show a part at a time), and when it's full you erase something.
 
 [![Walkthrough: click to write, right-click to add a row or column, pick a marker, share the board, write together, drag to resize or move, wipe it clean](docs/walkthrough.webp)](https://beyaztahta.app/walkthrough.mp4)
 
@@ -69,7 +69,7 @@ docker compose exec whiteb /whiteb delete-user someone@example.com
 
 - Click a space to write in it. The text starts at its top left.
 - Right-click a space to add a row, a column or a title, to erase its writing, or to delete it. On a phone, tap to write and press and hold for the menu.
-- A phone held upright shows half the board at twice the size. Swipe sideways for the rest, or drag the lens on the small board below. To move a space, sticker or post-it with a finger, hold it first, then drag.
+- A phone held upright shows the board at three times the size, a part at a time. Swipe for the rest, or drag the lens on the small board below. To move a space, sticker or post-it with a finger, hold it first, then drag.
 - While writing, B, I and S in the tray make the selected letters bold, italic or struck through. So do Ctrl+B, Ctrl+I and Ctrl+Shift+X (Cmd on a Mac). With nothing selected they apply to what you type next.
 - "Text size and alignment" in the same menu sets the font size of the title and the content of a space (type a number or use − and +), and where they sit in it. A size is the most the writing gets: it shrinks when the space fills up, so that it always stays inside.
 - **Add row** draws a line from top to bottom, **Add column** from left to right. To swap them, change `LINE_FOR` in `apps/web/src/Board.tsx`.
