@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { replace, withInk, type Color, type Dir, type Doc, type Field, type Side } from "./board";
+import { replace, reuse, withInk, type Color, type Dir, type Doc, type Field, type Ink, type Side } from "./board";
 
 export type Role = "owner" | "editor" | "viewer";
 
@@ -27,6 +27,7 @@ export interface Refusal {
 type Message =
   | { t: "hello"; conn: string; role: Role; name: string }
   | { t: "state"; doc: Doc }
+  | { t: "ink"; id: string; field: Field; ink: Ink | null }
   | { t: "people"; people: Person[] }
   | { t: "undoable"; op: string }
   | ({ t: "refused" } & Refusal);
@@ -39,6 +40,11 @@ interface Handlers {
 }
 
 const NO_ACCESS = 4403;
+
+const write = (d: Doc, id: string, field: Field, ink?: Ink): Doc => ({
+  ...d,
+  root: replace(d.root, id, (n) => (n.dir ? n : withInk(n, field, ink))),
+});
 
 /** Keeps one board in step with the server, reconnecting whenever the line drops. */
 export function useLive(boardId: string, handlers: Handlers) {
@@ -60,7 +66,8 @@ export function useLive(boardId: string, handlers: Handlers) {
     const connect = () => {
       timer = 0;
       const url = new URL(`/api/boards/${boardId}/live`, location.href);
-      if (first) url.search = "opened"; // the server remembers which board was opened last
+      url.search = "patches"; // send only the writing that changed, where possible
+      if (first) url.search += "&opened"; // the server remembers which board was opened last
       first = false;
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(url);
@@ -78,8 +85,13 @@ export function useLive(boardId: string, handlers: Handlers) {
             });
             break;
           case "state":
-            saved.current = m.doc;
-            setDoc(m.doc);
+            saved.current = reuse(saved.current, m.doc);
+            setDoc(saved.current);
+            break;
+          case "ink":
+            if (!saved.current) break;
+            saved.current = write(saved.current, m.id, m.field, m.ink ?? undefined);
+            setDoc(saved.current);
             break;
           case "people":
             setPeople(m.people);
@@ -136,12 +148,7 @@ export function useLive(boardId: string, handlers: Handlers) {
     socket.current.send(JSON.stringify(op));
     if (op.t === "write") {
       // Show our own ink without waiting for the round trip.
-      setDoc((d) =>
-        d && {
-          ...d,
-          root: replace(d.root, op.id, (n) => (n.dir ? n : withInk(n, op.field, { text: op.text, color: op.color }))),
-        },
-      );
+      setDoc((d) => d && write(d, op.id, op.field, { text: op.text, color: op.color }));
     } else if (op.t === "move") {
       setDoc((d) => d && { ...d, root: replace(d.root, op.id, (n) => (n.dir ? { ...n, pos: op.pos } : n)) });
     }

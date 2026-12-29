@@ -321,7 +321,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	s.hub.serve(r.Context(), ws, r.PathValue("id"), u, r.URL.Query().Has("opened"))
+	s.hub.serve(r.Context(), ws, r.PathValue("id"), u, r.URL.Query().Has("opened"), r.URL.Query().Has("patches"))
 }
 
 // static serves the built web app, and index.html for the app's own paths.
@@ -426,14 +426,18 @@ func main() {
 	srv := &http.Server{Addr: cfg.Addr, Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
 		down, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		srv.Shutdown(down)
+		s.hub.close()
 	}()
 	log.Printf("beyaztahta is on %s", cfg.PublicURL)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-stopped
 }

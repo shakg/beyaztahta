@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -41,16 +43,27 @@ type Person struct {
 type Client struct {
 	id      string
 	user    *User
+	patches bool // understands ink messages, which older versions of the web app don't
 	role    string
 	writing string
 	send    chan []byte
 	ws      *websocket.Conn
 }
 
+// Room is an open board. Its lock covers all but refs, so boards never wait for
+// each other.
 type Room struct {
-	doc     *Doc
+	id   string
+	refs int // connections and savers using the room, under the hub's lock
+
+	mu      sync.Mutex
+	doc     *Doc // nil until the first person is in
 	version int
 	clients map[*Client]bool
+	closed  bool
+
+	dirty  bool // there are changes to save
+	saving bool // a saver is running
 
 	// The board just before the last erase or move. Only the client that did it can
 	// bring it back, and only while nothing else has changed.
@@ -59,25 +72,138 @@ type Room struct {
 	undoBy      *Client
 }
 
-// Hub holds every open board. One lock covers all of them: operations are tiny,
-// and a board has a handful of writers.
+const savePause = 200 * time.Millisecond // between two saves of the same board
+
+// Hub holds every open board. Whoever needs both locks takes the room's first.
 type Hub struct {
-	mu    sync.Mutex
 	store *Store
-	rooms map[string]*Room
+
+	mu     sync.Mutex
+	rooms  map[string]*Room
+	closed bool
+
+	closing chan struct{}
+	savers  sync.WaitGroup
 }
 
-func newHub(s *Store) *Hub { return &Hub{store: s, rooms: map[string]*Room{}} }
+func newHub(s *Store) *Hub {
+	return &Hub{store: s, rooms: map[string]*Room{}, closing: make(chan struct{})}
+}
+
+var errClosing = errors.New("the server is stopping")
+
+// enter returns the board's room, which stays until everyone has released it.
+func (h *Hub) enter(boardID string) (*Room, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil, errClosing
+	}
+	r := h.rooms[boardID]
+	if r == nil {
+		r = &Room{id: boardID, clients: map[*Client]bool{}}
+		h.rooms[boardID] = r
+	}
+	r.refs++
+	return r, nil
+}
+
+func (h *Hub) release(r *Room) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r.refs--; r.refs == 0 {
+		delete(h.rooms, r.id)
+	}
+}
+
+// close sends everyone away and waits until every board is saved.
+func (h *Hub) close() {
+	h.mu.Lock()
+	first := !h.closed
+	h.closed = true
+	rooms := slices.Collect(maps.Values(h.rooms))
+	h.mu.Unlock()
+	if first {
+		close(h.closing)
+	}
+	for _, r := range rooms {
+		r.mu.Lock()
+		r.closed = true
+		for c := range r.clients {
+			go c.ws.Close(websocket.StatusGoingAway, "restarting")
+		}
+		r.mu.Unlock()
+	}
+	h.savers.Wait()
+}
+
+// changed has the room saved in the background. Changes made while a save is
+// running go together in the next one. Call it with the room locked.
+func (h *Hub) changed(r *Room) {
+	r.dirty = true
+	if r.saving {
+		return
+	}
+	r.saving = true
+	h.savers.Add(1)
+	h.mu.Lock()
+	r.refs++ // or someone could open the board before it is saved, and get the old one
+	h.mu.Unlock()
+	go h.saver(r)
+}
+
+func (h *Hub) saver(r *Room) {
+	defer h.savers.Done()
+	defer h.release(r)
+	failed := 0
+	for {
+		r.mu.Lock()
+		if !r.dirty {
+			r.saving = false
+			r.mu.Unlock()
+			return
+		}
+		r.dirty = false
+		raw, _ := json.Marshal(r.doc)
+		r.mu.Unlock()
+
+		pause := savePause
+		if err := h.store.saveDoc(r.id, raw); err != nil {
+			log.Printf("save board: %v", err)
+			pause = time.Second
+			r.mu.Lock()
+			r.dirty = true
+			if failed++; failed == 1 {
+				r.broadcast(map[string]any{"t": "refused", "op": "save", "id": "", "message": "The board can’t be saved right now. Trying again."})
+			}
+			r.mu.Unlock()
+		} else {
+			failed = 0
+		}
+		select {
+		case <-time.After(pause):
+		case <-h.closing:
+			if failed >= 3 {
+				return
+			}
+		}
+	}
+}
 
 // serve runs one connection. opened is false when the browser is only
 // reconnecting to a board it already had open.
-func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *User, opened bool) {
+func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *User, opened, patches bool) {
 	ws.SetReadLimit(32 << 10)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	c := &Client{id: randomID(6), user: u, send: make(chan []byte, 64), ws: ws}
-	if err := h.join(boardID, c); errors.Is(err, errNotFound) {
+	c := &Client{id: randomID(6), user: u, patches: patches, send: make(chan []byte, 64), ws: ws}
+	r, err := h.enter(boardID)
+	if err == nil {
+		defer h.release(r)
+		err = h.join(r, c)
+	}
+	if errors.Is(err, errNotFound) {
 		ws.Close(closeNoAccess, "no access")
 		return
 	} else if err != nil {
@@ -85,12 +211,7 @@ func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *
 		ws.Close(websocket.StatusTryAgainLater, "try again")
 		return
 	}
-	defer h.leave(boardID, c)
-	if opened {
-		if err := h.store.visit(boardID, u); err != nil {
-			log.Printf("remember visit: %v", err)
-		}
-	}
+	defer r.leave(c)
 
 	go func() {
 		defer cancel()
@@ -119,6 +240,11 @@ func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *
 		}
 	}()
 
+	if opened {
+		if err := h.store.visit(boardID, u); err != nil {
+			log.Printf("remember visit: %v", err)
+		}
+	}
 	for {
 		_, raw, err := ws.Read(ctx)
 		if err != nil {
@@ -130,27 +256,27 @@ func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *
 			ws.Close(websocket.StatusPolicyViolation, "malformed message")
 			return
 		}
-		h.handle(boardID, c, op)
+		h.handle(r, c, op)
 	}
 }
 
-func (h *Hub) join(boardID string, c *Client) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (h *Hub) join(r *Room, c *Client) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	// Read the role under the lock, so that recheck can't miss this client.
-	b, err := h.store.board(boardID, c.user)
+	b, err := h.store.board(r.id, c.user)
 	if err != nil {
 		return err
 	}
+	if r.closed {
+		return errClosing
+	}
 	c.role = b.Role
-	r := h.rooms[boardID]
-	if r == nil {
-		doc, err := h.store.loadDoc(boardID)
-		if err != nil {
+	if r.doc == nil {
+		if r.doc, err = h.store.loadDoc(r.id); err != nil {
+			r.doc = nil
 			return err
 		}
-		r = &Room{doc: doc, clients: map[*Client]bool{}}
-		h.rooms[boardID] = r
 	}
 	r.clients[c] = true
 	c.push(map[string]any{"t": "hello", "conn": c.id, "role": c.role, "name": b.Name})
@@ -159,31 +285,25 @@ func (h *Hub) join(boardID string, c *Client) error {
 	return nil
 }
 
-func (h *Hub) leave(boardID string, c *Client) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	r := h.rooms[boardID]
-	if r == nil {
-		return
-	}
+func (r *Room) leave(c *Client) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	delete(r.clients, c)
-	if len(r.clients) == 0 {
-		delete(h.rooms, boardID)
-		return
-	}
 	r.broadcast(r.people())
 }
 
 // recheck applies a change in sharing to the people already on the board.
 func (h *Hub) recheck(boardID string) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	r := h.rooms[boardID]
+	h.mu.Unlock()
 	if r == nil {
 		return
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for c := range r.clients {
-		b, err := h.store.board(boardID, c.user)
+		b, err := h.store.board(r.id, c.user)
 		if err != nil {
 			c.role = roleNone
 			c.writing = ""
@@ -199,11 +319,10 @@ func (h *Hub) recheck(boardID string) {
 	r.broadcast(r.people())
 }
 
-func (h *Hub) handle(boardID string, c *Client, op Op) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	r := h.rooms[boardID]
-	if r == nil {
+func (h *Hub) handle(r *Room, c *Client, op Op) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
 		return
 	}
 	if c.role != roleOwner && c.role != roleEditor {
@@ -227,28 +346,47 @@ func (h *Hub) handle(boardID string, c *Client, op Op) {
 		return
 	}
 
-	before, _ := json.Marshal(r.doc)
+	var before []byte
+	switch op.T {
+	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place":
+		before, _ = json.Marshal(r.doc)
+	}
 	if err := r.apply(c, op); err != nil {
 		c.refuse(op, err)
 		return
 	}
-	after, _ := json.Marshal(r.doc)
-	if err := h.store.saveDoc(boardID, after); err != nil {
-		log.Printf("save board: %v", err)
-		r.doc = &Doc{}
-		json.Unmarshal(before, r.doc)
-		c.refuse(op, opError("The board could not be saved. Try again."))
-		return
-	}
+	h.changed(r)
 	r.version++
-	r.undo = nil
-	switch op.T {
-	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place":
-		r.undo, r.undoVersion, r.undoBy = before, r.version, c
+	r.undo, r.undoVersion, r.undoBy = before, r.version, c
+	if op.T == "write" {
+		r.broadcastInk(op)
+	} else {
+		r.broadcast(r.state())
 	}
-	r.broadcast(r.state())
 	if r.undo != nil {
 		c.push(map[string]any{"t": "undoable", "op": op.T})
+	}
+}
+
+// broadcastInk sends only the writing that changed. That is what typing sends
+// several times a second.
+func (r *Room) broadcastInk(op Op) {
+	n, _ := r.doc.find(op.ID)
+	ink := n.Text
+	if op.Field == "title" {
+		ink = n.Title
+	}
+	patch, _ := json.Marshal(map[string]any{"t": "ink", "id": op.ID, "field": op.Field, "ink": ink})
+	var state []byte
+	for c := range r.clients {
+		if c.patches {
+			c.pushRaw(patch)
+			continue
+		}
+		if state == nil {
+			state, _ = json.Marshal(r.state())
+		}
+		c.pushRaw(state)
 	}
 }
 
