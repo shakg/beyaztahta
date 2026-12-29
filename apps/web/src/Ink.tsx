@@ -13,18 +13,26 @@ function wobble(seed: string) {
   };
 }
 
+/** How far each character sits off the baseline, in ems, and how much ink it got. */
+export function drift(text: string, seed: string): { off: number; wet: number }[] {
+  const next = wobble(seed);
+  let off = 0;
+  return Array.from(text, () => {
+    off = off * 0.7 + next() * 0.045;
+    return { off, wet: 0.95 + next() * 0.1 };
+  });
+}
+
 /** Text in marker. Letters drift off the baseline and vary in ink, without changing how lines wrap. */
 export const Writing = memo(function Writing(p: { text: string; color: Color; size: number; seed: string }) {
-  const next = wobble(p.seed);
-  let drift = 0;
+  const sway = drift(p.text, p.seed);
   return (
     <div className={`hand ink ${p.color}`} style={{ fontSize: p.size }}>
       {Array.from(p.text).map((ch, i) => {
-        drift = drift * 0.7 + next() * 0.045;
-        const wet = 0.95 + next() * 0.1;
+        const { off, wet } = sway[i];
         if (ch === "\n" || ch === " ") return ch;
         return (
-          <span key={i} style={{ top: `${drift.toFixed(3)}em`, opacity: wet.toFixed(2) }}>
+          <span key={i} style={{ top: `${off.toFixed(3)}em`, opacity: wet.toFixed(2) }}>
             {ch}
           </span>
         );

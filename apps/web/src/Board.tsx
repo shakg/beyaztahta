@@ -30,6 +30,7 @@ import { DeleteIcon, EraseIcon, GripIcon, LineIcon, TitleIcon } from "./icons";
 import { InkFilter, Writing, stroke, swipe } from "./Ink";
 import { useLive, type Op } from "./live";
 import { Settings } from "./Settings";
+import { Transfer } from "./Transfer";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
 import type { Session, User } from "./api";
@@ -42,6 +43,9 @@ const LINE_FOR: Record<"row" | "column", Dir> = { row: "v", column: "h" };
 const nameFor = (dir: Dir) => (LINE_FOR.row === dir ? "row" : "column");
 
 const FULL = "This space is full. Erase something first.";
+
+/** What to call something that can be undone, when it isn't an erase. */
+const DONE: Record<string, string | undefined> = { place: "Moved.", import: "Imported." };
 
 interface Editing {
   id: string;
@@ -101,7 +105,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         setEditing(undefined);
       }
     },
-    onUndoable: (op) => setNotice({ text: op === "place" ? "Moved." : "Erased.", undo: true }),
+    onUndoable: (op) => setNotice({ text: DONE[op] ?? "Erased.", undo: true }),
   });
   const { doc, me, people, send } = live;
   const ready = live.status === "open";
@@ -537,7 +541,22 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
           role={me?.role}
           onChange={p.onSessionChange}
           onClose={() => setDialog(undefined)}
-        />
+        >
+          {doc && (
+            <Transfer
+              doc={doc}
+              name={me?.name ?? "beyaztahta"}
+              onImport={
+                canWrite
+                  ? (root) => {
+                      send({ t: "import", root });
+                      setDialog(undefined);
+                    }
+                  : undefined
+              }
+            />
+          )}
+        </Settings>
       )}
       {dialog === "wipe" && (
         <Dialog label="Wipe the board" onClose={() => setDialog(undefined)}>

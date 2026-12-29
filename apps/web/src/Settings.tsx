@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, type BoardInfo, type LinkRole, type Session, type User } from "./api";
 import { Dialog } from "./Board";
 import { CloseIcon } from "./icons";
@@ -11,6 +11,7 @@ interface Props {
   role?: Role;
   onChange(): void;
   onClose(): void;
+  children?: ReactNode;
 }
 
 export function Settings(p: Props) {
@@ -180,6 +181,8 @@ export function Settings(p: Props) {
           </ul>
         </section>
       )}
+
+      {p.children}
 
       <footer>
         <span>{p.user.email}</span>
