@@ -435,6 +435,26 @@ button {
   line-height: 1.4;
   color: #ffe27a;
 }
+.look fieldset + p {
+  margin-top: -6px;
+}
+.look button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.look input {
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--graphite);
+  font-weight: 600;
+  text-align: center;
+}
+.low .look input {
+  height: 44px;
+}
 .low .look {
   width: auto;
 }

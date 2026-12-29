@@ -949,11 +949,15 @@ function Popup(p: {
     let left = p.x + 2;
     if (space && space.right + el.offsetWidth + 16 <= room.clientWidth) left = space.right + 8;
     else if (space && space.left - el.offsetWidth - 16 >= 0) left = space.left - el.offsetWidth - 8;
-    setAt({
+    const place = () => setAt({
       left: Math.max(8, Math.min(left, room.clientWidth - el.offsetWidth - 8)),
       top: Math.max(8, Math.min(p.y + 2, room.clientHeight - el.offsetHeight - 8)),
     });
+    place();
+    const watch = new ResizeObserver(place); // what is in it can grow
+    watch.observe(el);
     el.focus({ preventScroll: true });
+    return () => watch.disconnect();
   }, [p.x, p.y]);
   return (
     <div

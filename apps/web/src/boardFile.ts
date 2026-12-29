@@ -1,4 +1,4 @@
-import { COLORS, H, MAX_TEXT, MAX_TITLE, MIN_H, MIN_W, W, type Color, type Dir, type Doc, type Ink, type Node, type Rect, type Style } from "./board";
+import { COLORS, H, MAX_FONT, MAX_TEXT, MAX_TITLE, MIN_FONT, MIN_H, MIN_W, W, type Color, type Dir, type Doc, type Ink, type Node, type Rect, type Style } from "./board";
 import { MAX_ITEMS, MAX_NOTE, PAPERS, STICKERS, fitSize, within, type Item, type Look } from "./items";
 
 // The JSON a board is exported to and imported from. It holds the lines, the
@@ -69,11 +69,18 @@ function style(v: unknown): Style | undefined {
   const s = fields(v, "The look of some writing");
   const pick = <T extends string>(value: unknown, ...known: T[]): T | undefined => {
     if (value === undefined || known.includes(value as T)) return value as T | undefined;
-    throw new BadFile("It uses a text size or alignment the board doesn’t have.");
+    throw new BadFile("It uses an alignment the board doesn’t have.");
+  };
+  // Older exports have names instead of numbers.
+  const size = (value: unknown, name: unknown, names: Record<string, number>): number | undefined => {
+    if (value === undefined && name === undefined) return undefined;
+    const n = value ?? names[String(name)];
+    if (typeof n === "number" && Number.isInteger(n) && n >= MIN_FONT && n <= MAX_FONT) return n;
+    throw new BadFile("It uses a text size the board doesn’t have.");
   };
   return {
-    title: pick(s.title, "s", "m", "xl"),
-    text: pick(s.text, "s", "m", "xl"),
+    titleSize: size(s.titleSize, s.title, { s: 34, m: 48, xl: 100 }),
+    textSize: size(s.textSize, s.text, { s: 25, m: 40, xl: 80 }),
     align: pick(s.align, "center", "right"),
     valign: pick(s.valign, "middle", "bottom"),
   };

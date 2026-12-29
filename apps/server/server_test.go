@@ -791,7 +791,7 @@ func TestDevLoginOnlyOnLocalhost(t *testing.T) {
 func TestStyle(t *testing.T) {
 	d := newDoc()
 	first := d.Root.ID
-	big := &Style{Title: "xl", Text: "s", Align: "center", VAlign: "bottom"}
+	big := &Style{TitleSize: 100, TextSize: 25, Align: "center", VAlign: "bottom"}
 	must(t, d.restyle(first, big))
 	must(t, d.write(first, "text", "hi", "black"))
 	must(t, d.split(first, "v", "blue"))
@@ -807,7 +807,7 @@ func TestStyle(t *testing.T) {
 	if *d.Root.Style != *big {
 		t.Fatal("lost the look with the line")
 	}
-	for _, bad := range []*Style{{Title: "l"}, {Text: "huge"}, {Align: "middle"}, {VAlign: "center"}} {
+	for _, bad := range []*Style{{TitleSize: 11}, {TextSize: 201}, {TextSize: -1}, {Align: "middle"}, {VAlign: "center"}} {
 		if d.restyle(first, bad) == nil {
 			t.Fatalf("accepted %+v", bad)
 		}
@@ -822,6 +822,22 @@ func TestStyle(t *testing.T) {
 	}
 }
 
+func TestOldStyleNames(t *testing.T) {
+	var n Node
+	must(t, json.Unmarshal([]byte(`{"style":{"title":"m","text":"xl","align":"right"}}`), &n))
+	if *n.Style != (Style{TitleSize: 48, TextSize: 80, Align: "right"}) {
+		t.Fatalf("got %+v", n.Style)
+	}
+	raw, _ := json.Marshal(n.Style)
+	if string(raw) != `{"titleSize":48,"textSize":80,"align":"right"}` {
+		t.Fatalf("got %s", raw)
+	}
+	must(t, json.Unmarshal([]byte(`{"text":"huge"}`), n.Style))
+	if n.Style.valid() {
+		t.Fatal("accepted an unknown size")
+	}
+}
+
 func TestStyleEverySpaceAndUndo(t *testing.T) {
 	e := start(t, nil)
 	ana := e.person(t)
@@ -833,8 +849,8 @@ func TestStyleEverySpaceAndUndo(t *testing.T) {
 	if m := a.next("state"); m.Doc.Root.A.Style.Align != "right" || m.Doc.Root.B.Style != nil {
 		t.Fatal("should change one space")
 	}
-	a.send(Op{T: "style", Style: &Style{Text: "s"}})
-	if m := a.next("state"); m.Doc.Root.A.Style.Text != "s" || m.Doc.Root.B.Style.Text != "s" {
+	a.send(Op{T: "style", Style: &Style{TextSize: 25}})
+	if m := a.next("state"); m.Doc.Root.A.Style.TextSize != 25 || m.Doc.Root.B.Style.TextSize != 25 {
 		t.Fatal("should change every space")
 	}
 	a.send(Op{T: "undo"})
