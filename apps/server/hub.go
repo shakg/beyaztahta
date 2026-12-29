@@ -39,6 +39,9 @@ type Op struct {
 	X     float64 `json:"x"`    // stick, shift and resize: the top left corner
 	Y     float64 `json:"y"`
 	Style *Style  `json:"style"` // style: the new look. No id means every cell.
+
+	Board   *Node `json:"board"`   // template: the lines and titles to start from
+	Replace bool  `json:"replace"` // template: whether what is on the board can go
 }
 
 type Person struct {
@@ -399,7 +402,7 @@ func (h *Hub) handle(r *Room, c *Client, op Op) {
 
 	var before []byte
 	switch op.T {
-	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place", "peel":
+	case "eraseLine", "eraseCell", "deleteCell", "wipe", "template", "place", "peel":
 		before, _ = json.Marshal(r.doc)
 	case "style":
 		if op.ID == "" {
@@ -484,7 +487,7 @@ func (r *Room) apply(c *Client, op Op) error {
 		if name != "" {
 			return opError(name + " is still writing.")
 		}
-	case "wipe", "undo":
+	case "wipe", "template", "undo":
 		if name := r.writerIn(r.doc.Root, c); name != "" {
 			return opError(name + " is still writing.")
 		}
@@ -528,6 +531,8 @@ func (r *Room) apply(c *Client, op Op) error {
 	case "wipe":
 		r.doc.wipe()
 		return nil
+	case "template":
+		return r.doc.start(op.Board, op.Replace)
 	case "undo":
 		if r.undo == nil || r.undoBy != c || r.undoVersion != r.version {
 			return opError("The board has changed since, so this can’t be undone.")

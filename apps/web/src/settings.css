@@ -235,11 +235,11 @@ dialog:has(> .sheet > .settings) {
 .settings .import button {
   flex: none;
 }
-.sheet .settings button.delete {
+.sheet :is(.settings, .use) button.delete {
   border-color: #d9a3a5;
   color: #a81d23;
 }
-.sheet .settings button.delete:hover {
+.sheet :is(.settings, .use) button.delete:hover {
   background: #fbefef;
 }
 
@@ -326,5 +326,81 @@ dialog:has(> .sheet > .settings) {
   }
   .settings .invite select {
     flex: 1;
+  }
+}
+
+/* Templates */
+
+.settings .templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px 14px;
+}
+.settings .templates + form {
+  margin-top: 18px;
+}
+.sheet .settings .templates button {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.settings .templates span {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.preview {
+  display: block;
+  width: 100%;
+  border: 2px solid #b9c1c4;
+  border-radius: 4px;
+  background: var(--board);
+}
+.preview path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+.preview text {
+  fill: var(--ink);
+}
+.templates button:hover .preview {
+  border-color: var(--blue);
+}
+.use .preview {
+  margin: 14px 0;
+}
+.use .preview path {
+  stroke-width: 7;
+}
+.use label {
+  display: block;
+  font-weight: 600;
+}
+.use input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-weight: 400;
+}
+.use .buttons {
+  flex-wrap: wrap;
+}
+.use .buttons span {
+  flex: 1;
+}
+@media (max-width: 640px) {
+  .use .buttons button {
+    flex: 1 1 40%;
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+  .use .buttons span {
+    display: none;
   }
 }

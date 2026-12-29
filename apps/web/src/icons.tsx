@@ -109,6 +109,12 @@ export const BoardsIcon = () => (
     <path d="M7 5h14v10" />
   </Icon>
 );
+export const TemplateIcon = () => (
+  <Icon>
+    <rect x="3" y="4.500" width="18" height="15" rx="1.500" />
+    <path d="M9.500 4.500v15M9.500 12H21" />
+  </Icon>
+);
 export const PersonIcon = () => (
   <Icon>
     <circle cx="12" cy="8" r="4" />

@@ -22,7 +22,7 @@ type Entry struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	At     int64  `json:"at"`   // Unix milliseconds
-	Kind   string `json:"kind"` // write, stick, peel, eraseCell, deleteCell, wipe or undo
+	Kind   string `json:"kind"` // write, stick, peel, eraseCell, deleteCell, wipe, template or undo
 	Before string `json:"before"`
 	After  string `json:"after"`
 
@@ -71,7 +71,7 @@ func (d *Doc) affected(op Op) string {
 		if i := d.item(op.ID); i != nil {
 			return i.written()
 		}
-	case "wipe":
+	case "wipe", "template":
 		var all []string
 		if text := d.Root.written(); text != "" {
 			all = append(all, text)

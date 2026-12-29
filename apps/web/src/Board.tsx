@@ -61,7 +61,7 @@ const Settings = lazy(async () => {
 });
 
 /** What to call something that can be undone, when it isn't an erase. */
-const DONE: Record<string, string | undefined> = { place: "Moved.", peel: "Removed.", style: "Every space looks like this now." };
+const DONE: Record<string, string | undefined> = { place: "Moved.", peel: "Removed.", style: "Every space looks like this now.", template: "The template is on the board." };
 
 interface Editing {
   id: string;
@@ -905,6 +905,14 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             role={me?.role}
             doc={doc}
             onChange={p.onSessionChange}
+            onTemplate={
+              canWrite
+                ? (board, replace) => {
+                    send({ t: "template", board, replace });
+                    setDialog(undefined);
+                  }
+                : undefined
+            }
             onClose={() => setDialog(undefined)}
           />
         </Suspense>

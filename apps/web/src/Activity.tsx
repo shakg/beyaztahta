@@ -21,6 +21,7 @@ const DID: Record<string, string> = {
   eraseCell: "erased a space",
   deleteCell: "deleted a space",
   wipe: "wiped the board",
+  template: "replaced the board with a template",
   undo: "brought back",
 };
 

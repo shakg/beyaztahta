@@ -79,6 +79,15 @@ CREATE TABLE IF NOT EXISTS activity (
 	after    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS activity_board ON activity(board_id, at, id);
+-- Layouts a person saved to start boards from. See templates.go.
+CREATE TABLE IF NOT EXISTS templates (
+	id         TEXT PRIMARY KEY,
+	owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name       TEXT NOT NULL,
+	board      TEXT NOT NULL,
+	created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS templates_owner ON templates(owner_id);
 CREATE TABLE IF NOT EXISTS imports (
 	source TEXT PRIMARY KEY,
 	at     TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -269,8 +278,8 @@ func (s *Store) signOut(token string) error {
 	return err
 }
 
-// deleteUser removes everything held about a person: account, sessions, boards
-// and invitations to other boards.
+// deleteUser removes everything held about a person: account, sessions, boards,
+// templates and invitations to other boards.
 func (s *Store) deleteUser(email string) error {
 	tx, err := s.db.Begin()
 	if err != nil {

@@ -98,6 +98,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/boards/{id}/authors", s.withBoard(false, s.getAuthors))
 	mux.HandleFunc("GET /api/boards/{id}/activity", s.withBoard(true, s.getActivity))
 	mux.HandleFunc("GET /api/boards/{id}/live", s.live)
+	mux.HandleFunc("GET /api/templates", s.withUser(s.getTemplates))
+	mux.HandleFunc("POST /api/templates", s.withUser(s.postTemplate))
+	mux.HandleFunc("PATCH /api/templates/{id}", s.withUser(s.patchTemplate))
+	mux.HandleFunc("DELETE /api/templates/{id}", s.withUser(s.deleteTemplate))
 	mux.HandleFunc("/api/", http.NotFound)
 	if s.cfg.Operator != "" {
 		for _, name := range []string{"about", "privacy", "terms"} {
@@ -478,7 +482,7 @@ func main() {
 		if err := deleteFromSQLite(cfg.OldPath, email); err != nil {
 			log.Fatalf("deleted %s, but not from the old copy %s: %v", email, cfg.OldPath, err)
 		}
-		log.Printf("deleted %s, their boards and their place on other boards", email)
+		log.Printf("deleted %s, their boards, their templates and their place on other boards", email)
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "delete-sqlite" {
