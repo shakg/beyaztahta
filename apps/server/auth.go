@@ -41,7 +41,7 @@ func (s *Server) user(r *http.Request) (*User, error) {
 
 func (s *Server) startSession(w http.ResponseWriter, email, name string) error {
 	email = strings.ToLower(strings.TrimSpace(email))
-	name = strings.TrimSpace(name)
+	name = cleanName(name)
 	if name == "" {
 		name, _, _ = strings.Cut(email, "@")
 	}

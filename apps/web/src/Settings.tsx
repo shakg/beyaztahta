@@ -20,6 +20,9 @@ export function Settings(p: Props) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("editor");
   const [name, setName] = useState("");
+  const [boards, setBoards] = useState(p.session.boards ?? []);
+  const [newName, setNewName] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
   const path = `/api/boards/${p.boardId}`;
   const link = `${location.origin}/b/${p.boardId}`;
@@ -39,12 +42,41 @@ export function Settings(p: Props) {
   useEffect(() => void run(() => api("GET", path)), [path, p.role]);
 
   const setMember = (address: string, r: string) => run(() => api("PUT", `${path}/members`, { email: address, role: r }));
-  const others = p.session.boards ?? [];
+  const own = boards.filter((b) => b.role === "owner");
+  const shared = boards.filter((b) => b.role !== "owner");
+
+  // Boards may have been shared or renamed since the page loaded.
+  useEffect(() => {
+    api<Session>("GET", "/api/session").then(
+      (s) => s.boards && setBoards(s.boards),
+      () => {},
+    );
+  }, [board?.name]);
+
+  const list = (title: string, items: BoardInfo[]) => (
+    <>
+      <h3>{title}</h3>
+      <ul className="boards">
+        {items.map((b) => (
+          <li key={b.id}>
+            <a href={`/b/${b.id}`} aria-current={b.id === p.boardId ? "page" : undefined}>
+              {b.name}
+              {b.role !== "owner" && (
+                <small>
+                  {b.owner}, {b.role === "editor" ? "can write" : "can view"}
+                </small>
+              )}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 
   return (
     <Dialog label="Settings" onClose={p.onClose}>
       <header>
-        <h2>{board?.role === "owner" ? "Share this board" : "Settings"}</h2>
+        <h2>Settings</h2>
         <form method="dialog">
           <button className="plain" aria-label="Close">
             <CloseIcon />
@@ -58,9 +90,38 @@ export function Settings(p: Props) {
         </p>
       )}
 
+      <section>
+        {list("Your boards", own)}
+        <form
+          className="invite"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError("");
+            try {
+              const b = await api<BoardInfo>("POST", "/api/boards", { name: newName });
+              location.href = `/b/${b.id}`;
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+        >
+          <input
+            required
+            maxLength={60}
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Name of a new board"
+            aria-label="Name of a new board"
+          />
+          <button>Create</button>
+        </form>
+      </section>
+      {shared.length > 0 && <section>{list("Shared with you", shared)}</section>}
+
       {board?.role === "owner" && (
         <>
           <section>
+            <h3>Share “{board.name}”</h3>
             <form
               className="invite"
               onSubmit={async (e) => {
@@ -154,6 +215,11 @@ export function Settings(p: Props) {
               </label>
               <button disabled={name.trim() === board.name}>Rename</button>
             </form>
+            {own.length > 1 && (
+              <button className="plain delete" onClick={() => setDeleting(true)}>
+                Delete this board
+              </button>
+            )}
           </section>
         </>
       )}
@@ -166,20 +232,28 @@ export function Settings(p: Props) {
         </section>
       )}
 
-      {(others.length > 1 || board?.role !== "owner") && (
-        <section>
-          <h3>Boards</h3>
-          <ul>
-            {others.map((b) => (
-              <li key={b.id}>
-                <a href={`/b/${b.id}`} aria-current={b.id === p.boardId ? "page" : undefined}>
-                  {b.name}
-                  <small>{b.role === "owner" ? "Yours" : `Shared by ${b.owner}`}</small>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {deleting && board && (
+        <Dialog label="Delete this board" onClose={() => setDeleting(false)}>
+          <h2>Delete “{board.name}”?</h2>
+          <p>Everything on it goes, for everyone who shares it. This can’t be undone.</p>
+          <div className="buttons">
+            <button onClick={() => setDeleting(false)}>Keep it</button>
+            <button
+              className="primary"
+              onClick={async () => {
+                try {
+                  await api("DELETE", path);
+                  location.href = "/";
+                } catch (e) {
+                  setDeleting(false);
+                  setError((e as Error).message);
+                }
+              }}
+            >
+              Delete board
+            </button>
+          </div>
+        </Dialog>
       )}
 
       {p.children}

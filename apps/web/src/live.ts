@@ -57,9 +57,12 @@ export function useLive(boardId: string, handlers: Handlers) {
     let stopped = false;
     let timer = 0;
     let wait = 500;
+    let first = true;
 
     const connect = () => {
       const url = new URL(`/api/boards/${boardId}/live`, location.href);
+      if (first) url.search = "opened"; // the server remembers which board was opened last
+      first = false;
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(url);
       socket.current = ws;

@@ -17,9 +17,8 @@ function App() {
   const load = useCallback(async () => {
     try {
       const [s] = await Promise.all([api<Session>("GET", "/api/session"), loadHandwriting()]);
-      // "/" is your own board, which the server lists first.
-      if (s.user && s.boards && !location.pathname.startsWith("/b/")) {
-        history.replaceState(null, "", `/b/${s.boards[0].id}`);
+      if (s.user && s.last && !location.pathname.startsWith("/b/")) {
+        history.replaceState(null, "", `/b/${s.last}`);
       }
       setSession(s);
       setError("");

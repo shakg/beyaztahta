@@ -8,9 +8,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 const (
@@ -24,6 +25,13 @@ const (
 
 var errNotFound = errors.New("not found")
 
+const maxBoards = 50 // that one person can own
+
+const (
+	errLastBoard     = opError("This is your only board. Wipe it instead.")
+	errTooManyBoards = opError("You have 50 boards, which is the most you can have. Delete one first.")
+)
+
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
 	id    TEXT PRIMARY KEY,
@@ -33,15 +41,17 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
 	token_hash TEXT PRIMARY KEY,
 	user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-	expires_at INTEGER NOT NULL
+	expires_at BIGINT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 CREATE TABLE IF NOT EXISTS boards (
 	id        TEXT PRIMARY KEY,
-	owner_id  TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+	owner_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	name      TEXT NOT NULL,
 	link_role TEXT NOT NULL DEFAULT 'none',
 	doc       TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS boards_owner ON boards(owner_id);
 CREATE TABLE IF NOT EXISTS members (
 	board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
 	email    TEXT NOT NULL,
@@ -49,6 +59,19 @@ CREATE TABLE IF NOT EXISTS members (
 	PRIMARY KEY (board_id, email)
 );
 CREATE INDEX IF NOT EXISTS members_email ON members(email);
+-- When someone last opened a board. Signing in returns to the latest one, and
+-- boards opened through a link stay in the person's list.
+CREATE TABLE IF NOT EXISTS visits (
+	user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	board_id  TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+	opened_at BIGINT NOT NULL,
+	PRIMARY KEY (user_id, board_id)
+);
+CREATE INDEX IF NOT EXISTS visits_board ON visits(board_id);
+CREATE TABLE IF NOT EXISTS imports (
+	source TEXT PRIMARY KEY,
+	at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `
 
 type User struct {
@@ -74,17 +97,48 @@ type Member struct {
 
 type Store struct{ db *sql.DB }
 
-func openStore(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+// openStore waits for the database to come up, creates the tables and, once,
+// brings over the data of an older SQLite version if its file is there.
+func openStore(url, oldPath string) (*Store, error) {
+	db, err := sql.Open("pgx", url)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(10)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+		if err = db.Ping(); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			db.Close()
+			return nil, err
+		}
+	}
+	if err := prepare(db, oldPath); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return &Store{db}, nil
+}
+
+func prepare(db *sql.DB, oldPath string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// One process at a time.
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(7719420)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(schema); err != nil {
+		return err
+	}
+	if err := importSQLite(tx, oldPath); err != nil {
+		return fmt.Errorf("import %s: %w", oldPath, err)
+	}
+	return tx.Commit()
 }
 
 func randomID(n int) string {
@@ -105,7 +159,7 @@ func notFound(err error) error {
 	return err
 }
 
-// signIn creates the user and their empty board the first time, then opens a session.
+// signIn creates the user and an empty board the first time, then opens a session.
 func (s *Store) signIn(email, name string) (token string, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -114,32 +168,97 @@ func (s *Store) signIn(email, name string) (token string, err error) {
 	defer tx.Rollback()
 
 	var id string
-	err = tx.QueryRow(`INSERT INTO users (id, email, name) VALUES (?, ?, ?)
+	err = tx.QueryRow(`INSERT INTO users (id, email, name) VALUES ($1, $2, $3)
 		ON CONFLICT(email) DO UPDATE SET name = excluded.name RETURNING id`, randomID(12), email, name).Scan(&id)
 	if err != nil {
 		return "", err
 	}
-	doc, _ := json.Marshal(newDoc())
-	if _, err = tx.Exec(`INSERT INTO boards (id, owner_id, name, doc) VALUES (?, ?, ?, ?)
-		ON CONFLICT(owner_id) DO NOTHING`, randomID(16), id, name+"’s board", doc); err != nil {
+	// The upsert above locks the user's row, so two sign-ins can't both add one.
+	var has bool
+	if err = tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM boards WHERE owner_id = $1)`, id).Scan(&has); err != nil {
 		return "", err
 	}
-	if _, err = tx.Exec(`DELETE FROM sessions WHERE expires_at < ?`, time.Now().Unix()); err != nil {
+	if !has {
+		if _, err = insertBoard(tx, id, name+"’s board"); err != nil {
+			return "", err
+		}
+	}
+	if _, err = tx.Exec(`DELETE FROM sessions WHERE expires_at < $1`, time.Now().Unix()); err != nil {
 		return "", err
 	}
 	token = randomID(32)
-	if _, err = tx.Exec(`INSERT INTO sessions VALUES (?, ?, ?)`, hashToken(token), id, time.Now().Add(sessionLife).Unix()); err != nil {
+	if _, err = tx.Exec(`INSERT INTO sessions VALUES ($1, $2, $3)`, hashToken(token), id, time.Now().Add(sessionLife).Unix()); err != nil {
 		return "", err
 	}
 	return token, tx.Commit()
 }
 
+func insertBoard(tx *sql.Tx, ownerID, name string) (id string, err error) {
+	doc, err := json.Marshal(newDoc())
+	if err != nil {
+		return "", err
+	}
+	id = randomID(16)
+	_, err = tx.Exec(`INSERT INTO boards (id, owner_id, name, doc) VALUES ($1, $2, $3, $4)`, id, ownerID, name, string(doc))
+	return id, err
+}
+
+// lockOwner makes changes to the number of boards a person has wait for each
+// other, and returns that number.
+func lockOwner(tx *sql.Tx, id string) (boards int, err error) {
+	if _, err = tx.Exec(`SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, id); err != nil {
+		return 0, err
+	}
+	err = tx.QueryRow(`SELECT count(*) FROM boards WHERE owner_id = $1`, id).Scan(&boards)
+	return boards, err
+}
+
+func (s *Store) createBoard(u *User, name string) (*Board, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	n, err := lockOwner(tx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if n >= maxBoards {
+		return nil, errTooManyBoards
+	}
+	id, err := insertBoard(tx, u.ID, name)
+	if err != nil {
+		return nil, err
+	}
+	return &Board{ID: id, Name: name, Owner: u.Name, Role: roleOwner, LinkRole: roleNone}, tx.Commit()
+}
+
+// deleteBoard keeps the last one, so that everyone always has a board.
+func (s *Store) deleteBoard(id string, owner *User) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	n, err := lockOwner(tx, owner.ID)
+	if err != nil {
+		return err
+	}
+	if n <= 1 {
+		return errLastBoard
+	}
+	if _, err := tx.Exec(`DELETE FROM boards WHERE id = $1 AND owner_id = $2`, id, owner.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) signOut(token string) error {
-	_, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, hashToken(token))
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash = $1`, hashToken(token))
 	return err
 }
 
-// deleteUser removes everything held about a person: account, sessions, board
+// deleteUser removes everything held about a person: account, sessions, boards
 // and invitations to other boards.
 func (s *Store) deleteUser(email string) error {
 	tx, err := s.db.Begin()
@@ -148,7 +267,7 @@ func (s *Store) deleteUser(email string) error {
 	}
 	defer tx.Rollback()
 	var found int64
-	for _, q := range []string{`DELETE FROM users WHERE email = ?`, `DELETE FROM members WHERE email = ?`} {
+	for _, q := range []string{`DELETE FROM users WHERE email = $1`, `DELETE FROM members WHERE email = $1`} {
 		res, err := tx.Exec(q, email)
 		if err != nil {
 			return err
@@ -165,31 +284,62 @@ func (s *Store) deleteUser(email string) error {
 func (s *Store) userByToken(token string) (*User, error) {
 	u := &User{}
 	err := s.db.QueryRow(`SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.token_hash = ? AND s.expires_at > ?`, hashToken(token), time.Now().Unix()).Scan(&u.ID, &u.Email, &u.Name)
+		WHERE s.token_hash = $1 AND s.expires_at > $2`, hashToken(token), time.Now().Unix()).Scan(&u.ID, &u.Email, &u.Name)
 	return u, notFound(err)
 }
 
-// boards lists the user's own board first, then the ones shared with them by name.
-func (s *Store) boards(u *User) ([]Board, error) {
+// access is what someone who doesn't own the board can do, given their own
+// role on it (if any) and the role the link gives. Empty means nothing.
+func access(member, link string) string {
+	switch {
+	case member == roleEditor || link == roleEditor:
+		return roleEditor
+	case member == roleViewer || link == roleViewer:
+		return roleViewer
+	}
+	return ""
+}
+
+// boards lists the user's own boards first, then the ones shared with them or
+// opened through a link that still works. last is the one to open: the latest
+// they had open, or else the first.
+func (s *Store) boards(u *User) (list []Board, last string, err error) {
 	rows, err := s.db.Query(`
-		SELECT b.id, b.name, o.name, CASE WHEN b.owner_id = ?1 THEN 'owner' ELSE m.role END AS role
+		SELECT b.id, b.name, o.name, b.owner_id = $1, COALESCE(m.role, ''), b.link_role, COALESCE(v.opened_at, 0)
 		FROM boards b JOIN users o ON o.id = b.owner_id
-		LEFT JOIN members m ON m.board_id = b.id AND m.email = ?2
-		WHERE b.owner_id = ?1 OR m.email IS NOT NULL
-		ORDER BY b.owner_id != ?1, b.name`, u.ID, u.Email)
+		LEFT JOIN members m ON m.board_id = b.id AND m.email = $2
+		LEFT JOIN visits v ON v.board_id = b.id AND v.user_id = $1
+		WHERE b.owner_id = $1 OR m.email IS NOT NULL OR (v.user_id IS NOT NULL AND b.link_role <> 'none')
+		ORDER BY b.owner_id <> $1, lower(b.name), b.id`, u.ID, u.Email)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
-	out := []Board{}
+	list = []Board{}
+	latest := int64(-1)
 	for rows.Next() {
 		var b Board
-		if err := rows.Scan(&b.ID, &b.Name, &b.Owner, &b.Role); err != nil {
-			return nil, err
+		var own bool
+		var member, link string
+		var opened int64
+		if err := rows.Scan(&b.ID, &b.Name, &b.Owner, &own, &member, &link, &opened); err != nil {
+			return nil, "", err
 		}
-		out = append(out, b)
+		if b.Role = access(member, link); own {
+			b.Role = roleOwner
+		}
+		if opened > latest {
+			latest, last = opened, b.ID
+		}
+		list = append(list, b)
 	}
-	return out, rows.Err()
+	return list, last, rows.Err()
+}
+
+func (s *Store) visit(boardID string, u *User) error {
+	_, err := s.db.Exec(`INSERT INTO visits VALUES ($1, $2, $3)
+		ON CONFLICT (user_id, board_id) DO UPDATE SET opened_at = excluded.opened_at`, u.ID, boardID, time.Now().UnixMilli())
+	return err
 }
 
 // board returns errNotFound both when it doesn't exist and when u has no access.
@@ -198,19 +348,15 @@ func (s *Store) board(id string, u *User) (*Board, error) {
 	var ownerID, member string
 	err := s.db.QueryRow(`SELECT b.name, b.owner_id, o.name, b.link_role, COALESCE(m.role, '')
 		FROM boards b JOIN users o ON o.id = b.owner_id
-		LEFT JOIN members m ON m.board_id = b.id AND m.email = ?
-		WHERE b.id = ?`, u.Email, id).Scan(&b.Name, &ownerID, &b.Owner, &b.LinkRole, &member)
+		LEFT JOIN members m ON m.board_id = b.id AND m.email = $1
+		WHERE b.id = $2`, u.Email, id).Scan(&b.Name, &ownerID, &b.Owner, &b.LinkRole, &member)
 	if err != nil {
 		return nil, notFound(err)
 	}
-	switch {
-	case ownerID == u.ID:
+	if b.Role = access(member, b.LinkRole); ownerID == u.ID {
 		b.Role = roleOwner
-	case member == roleEditor || b.LinkRole == roleEditor:
-		b.Role = roleEditor
-	case member == roleViewer || b.LinkRole == roleViewer:
-		b.Role = roleViewer
-	default:
+	}
+	if b.Role == "" {
 		return nil, errNotFound
 	}
 	return b, nil
@@ -218,7 +364,7 @@ func (s *Store) board(id string, u *User) (*Board, error) {
 
 func (s *Store) members(boardID string) ([]Member, error) {
 	rows, err := s.db.Query(`SELECT m.email, COALESCE(u.name, ''), m.role FROM members m
-		LEFT JOIN users u ON u.email = m.email WHERE m.board_id = ? ORDER BY m.email`, boardID)
+		LEFT JOIN users u ON u.email = m.email WHERE m.board_id = $1 ORDER BY m.email`, boardID)
 	if err != nil {
 		return nil, err
 	}
@@ -235,24 +381,24 @@ func (s *Store) members(boardID string) ([]Member, error) {
 }
 
 func (s *Store) updateBoard(id, name, linkRole string) error {
-	_, err := s.db.Exec(`UPDATE boards SET name = ?, link_role = ? WHERE id = ?`, name, linkRole, id)
+	_, err := s.db.Exec(`UPDATE boards SET name = $1, link_role = $2 WHERE id = $3`, name, linkRole, id)
 	return err
 }
 
 func (s *Store) setMember(boardID, email, role string) error {
-	_, err := s.db.Exec(`INSERT INTO members VALUES (?, ?, ?)
+	_, err := s.db.Exec(`INSERT INTO members VALUES ($1, $2, $3)
 		ON CONFLICT(board_id, email) DO UPDATE SET role = excluded.role`, boardID, email, role)
 	return err
 }
 
 func (s *Store) removeMember(boardID, email string) error {
-	_, err := s.db.Exec(`DELETE FROM members WHERE board_id = ? AND email = ?`, boardID, email)
+	_, err := s.db.Exec(`DELETE FROM members WHERE board_id = $1 AND email = $2`, boardID, email)
 	return err
 }
 
 func (s *Store) loadDoc(id string) (*Doc, error) {
 	var raw []byte
-	if err := s.db.QueryRow(`SELECT doc FROM boards WHERE id = ?`, id).Scan(&raw); err != nil {
+	if err := s.db.QueryRow(`SELECT doc FROM boards WHERE id = $1`, id).Scan(&raw); err != nil {
 		return nil, notFound(err)
 	}
 	d := &Doc{}
@@ -260,6 +406,6 @@ func (s *Store) loadDoc(id string) (*Doc, error) {
 }
 
 func (s *Store) saveDoc(id string, raw []byte) error {
-	_, err := s.db.Exec(`UPDATE boards SET doc = ? WHERE id = ?`, string(raw), id)
+	_, err := s.db.Exec(`UPDATE boards SET doc = $1 WHERE id = $2`, string(raw), id)
 	return err
 }

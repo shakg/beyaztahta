@@ -842,6 +842,32 @@ a.primary,
 .sheet li a[aria-current] {
   font-weight: 650;
 }
+.sheet .boards {
+  max-height: 212px;
+  overflow-y: auto;
+  margin: 4px -10px 0;
+  padding: 0 10px;
+}
+.sheet .boards li {
+  padding: 1px 0;
+}
+.sheet .boards a {
+  margin: 0 -6px;
+  padding: 6px;
+}
+.sheet .boards a[aria-current] {
+  background: #e3ebf8;
+}
+.sheet h3 + .invite {
+  margin-top: 8px;
+}
+.boards + .invite {
+  margin-top: 10px;
+}
+.sheet .delete {
+  margin: 10px 0 0 -8px;
+  color: #a81d23;
+}
 .sheet small {
   display: block;
   font-weight: 400;
