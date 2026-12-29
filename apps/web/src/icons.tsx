@@ -49,3 +49,37 @@ export const MoreIcon = () => (
     <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />
   </Icon>
 );
+export const PeopleIcon = () => (
+  <Icon>
+    <circle cx="9" cy="8" r="3.500" />
+    <path d="M2.500 20c0-4 2.500-6 6.500-6s6.500 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2.300.8 3.500 2.700 3.500 5.500" />
+  </Icon>
+);
+export const PencilIcon = () => (
+  <Icon>
+    <path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500" />
+  </Icon>
+);
+export const ExportIcon = () => (
+  <Icon>
+    <path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M4 20h16" />
+  </Icon>
+);
+export const BoardsIcon = () => (
+  <Icon>
+    <rect x="3" y="8" width="14" height="11" rx="1" />
+    <path d="M7 5h14v10" />
+  </Icon>
+);
+export const PersonIcon = () => (
+  <Icon>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4.500 20.500c0-4 3-6 7.500-6s7.500 2 7.500 6" />
+  </Icon>
+);
+/** Points right. Turned around, it goes back. */
+export const ChevronIcon = () => (
+  <Icon>
+    <path d="M9.500 5.500 16 12l-6.500 6.500" />
+  </Icon>
+);

@@ -19,9 +19,14 @@ const fileName = (name: string) =>
     .replace(/[\p{C}\\/:*?"<>|]+/gu, " ")
     .replace(/^[\s.]+|[\s.]+$/g, "") || "beyaztahta";
 
-/** The part of settings that saves the board to a file and opens a file as a new board. */
-export function Transfer(p: { doc: Doc; name: string }) {
-  const picker = useRef<HTMLInputElement>(null);
+const KINDS = [
+  { kind: "png", use: "A picture, for chats and slides" },
+  { kind: "svg", use: "A picture that stays sharp at any size" },
+  { kind: "json", use: "A backup you can import again" },
+] as const;
+
+/** Saves the board to a file. */
+export function Export(p: { doc: Doc; name: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -43,6 +48,36 @@ export function Transfer(p: { doc: Doc; name: string }) {
     }
   };
 
+  return (
+    <>
+      <ul className="rows">
+        {KINDS.map(({ kind, use }) => (
+          <li key={kind}>
+            <span className="who">
+              {kind.toUpperCase()}
+              <small>{use}</small>
+            </span>
+            <button disabled={busy} aria-label={`Export ${kind.toUpperCase()}`} onClick={() => save(kind)}>
+              Export
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Opens an exported JSON file as a new board. */
+export function Import() {
+  const picker = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
   const open = async (file: File) => {
     setError("");
     setBusy(true);
@@ -59,35 +94,29 @@ export function Transfer(p: { doc: Doc; name: string }) {
   };
 
   return (
-    <section aria-label="Export and import">
-      <h3>Export and import</h3>
-      <div className="transfer">
-        {(["png", "svg", "json"] as const).map((kind) => (
-          <button key={kind} disabled={busy} aria-label={`Export ${kind.toUpperCase()}`} onClick={() => save(kind)}>
-            {kind.toUpperCase()}
-          </button>
-        ))}
+    <>
+      <div className="import">
+        <span>Or open a JSON export as a new board.</span>
         <button disabled={busy} onClick={() => picker.current!.click()}>
           Import JSON
         </button>
-        <input
-          ref={picker}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = ""; // so the same file can be picked again
-            if (file) void open(file);
-          }}
-        />
       </div>
+      <input
+        ref={picker}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = ""; // so the same file can be picked again
+          if (file) void open(file);
+        }}
+      />
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <p className="fine">Import opens the file as a new board.</p>
-    </section>
+    </>
   );
 }

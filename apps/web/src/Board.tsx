@@ -31,7 +31,6 @@ import { InkFilter, Writing, stroke, swipe } from "./Ink";
 import { useLive, type Op } from "./live";
 import { Composer, Spaces } from "./Phone";
 import { Settings } from "./Settings";
-import { Transfer } from "./Transfer";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
 import type { Session, User } from "./api";
@@ -554,11 +553,10 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
           user={p.user}
           session={p.session}
           role={me?.role}
+          doc={doc}
           onChange={p.onSessionChange}
           onClose={() => setDialog(undefined)}
-        >
-          {doc && <Transfer doc={doc} name={me?.name ?? "beyaztahta"} />}
-        </Settings>
+        />
       )}
       {dialog === "wipe" && (
         <Dialog label="Wipe the board" onClose={() => setDialog(undefined)}>

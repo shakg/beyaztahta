@@ -1,0 +1,284 @@
+/* Settings: groups on the left, one of them open on the right */
+
+.sheet:has(> .settings) {
+  padding: 0;
+}
+dialog:has(> .sheet > .settings) {
+  width: min(800px, calc(100vw - 24px));
+  overflow: hidden;
+}
+.settings {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 252px minmax(0, 1fr);
+  height: min(580px, calc(100dvh - 24px));
+}
+.settings h2 {
+  outline: 0;
+}
+.settings small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+  color: #586468;
+}
+
+/* The groups */
+
+.settings nav {
+  padding: 23px 12px 20px;
+  overflow-y: auto;
+  background: #eff2f3;
+  border-right: 1px solid #dde2e4;
+}
+.settings nav h2 {
+  padding: 0 10px;
+}
+.settings nav h3 {
+  margin: 22px 0 6px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #586468;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings nav button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: auto;
+  min-height: 50px;
+  margin-top: 2px;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+}
+.settings nav button:hover {
+  background: #e0e5e7;
+}
+.settings nav button[aria-current] {
+  background: #d8e3f6;
+  color: #143a88;
+}
+.settings nav button span {
+  flex: 1;
+  min-width: 0;
+}
+.settings nav small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings nav button[aria-current] small {
+  color: #3d5787;
+}
+.settings nav button > .icon:last-child,
+.settings .back {
+  display: none;
+}
+
+/* The open one */
+
+.settings .page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.settings .page > header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 16px 8px 28px;
+}
+.settings .page > header h2 {
+  flex: 1;
+}
+.settings .body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 28px 28px;
+}
+.settings .body > p {
+  margin: 6px 0 0;
+  line-height: 1.45;
+}
+.settings .body > .error {
+  margin: 0 0 12px;
+}
+.settings section {
+  margin-top: 26px;
+}
+.settings section:first-child {
+  margin-top: 8px;
+}
+.settings section h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.settings .fine {
+  margin: 8px 0 0;
+  font-size: 13.500px;
+  color: #586468;
+}
+.settings .line {
+  display: flex;
+  gap: 8px;
+}
+.settings .line > input,
+.settings .line > .wide {
+  flex: 1;
+}
+.settings ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.settings .rows li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid #dde2e4;
+}
+.settings .rows li:last-child {
+  border-bottom: 0;
+}
+.settings .who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings .boards {
+  margin: 0 -10px;
+}
+.settings .boards a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: inherit;
+  text-decoration: none;
+}
+.settings .boards a:hover {
+  background: #eef2f3;
+}
+.settings .boards a[aria-current] {
+  background: #e3ebf8;
+  font-weight: 650;
+}
+.settings .boards em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 13px;
+  color: #3d5787;
+}
+.settings .import {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+.settings .import button {
+  flex: none;
+}
+.sheet .settings button.delete {
+  border-color: #d9a3a5;
+  color: #a81d23;
+}
+.sheet .settings button.delete:hover {
+  background: #fbefef;
+}
+
+/* Fingers need more room, and iOS zooms in on fields with smaller text. */
+@media (pointer: coarse) {
+  .sheet .settings button,
+  .settings input,
+  .settings select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .settings button.plain {
+    min-width: 44px;
+  }
+  .settings .boards a {
+    min-height: 46px;
+  }
+}
+
+/* Phones: the groups fill the screen, and picking one opens it in their place. */
+@media (max-width: 640px) {
+  dialog:has(> .sheet > .settings) {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+    height: 100dvh;
+  }
+  .settings.inside nav,
+  .settings:not(.inside) .page > header .back,
+  .settings:not(.inside) .page > header h2,
+  .settings:not(.inside) .body {
+    display: none;
+  }
+  .settings nav {
+    grid-area: 1 / 1;
+    padding: 17px 10px;
+    border: 0;
+    background: none;
+  }
+  .settings nav button {
+    min-height: 60px;
+  }
+  .settings nav button[aria-current] {
+    background: none;
+    color: inherit;
+  }
+  .settings nav button[aria-current] small {
+    color: #586468;
+  }
+  .settings nav button > .icon:last-child {
+    display: block;
+    color: #7d878b;
+  }
+  .settings .page {
+    grid-area: 1 / 1;
+  }
+  .settings:not(.inside) .page {
+    justify-self: end;
+    align-self: start;
+  }
+  .settings .page > header {
+    padding: 10px 12px 8px 8px;
+  }
+  .settings .back {
+    display: grid;
+    place-items: center;
+  }
+  .settings .back .icon {
+    transform: rotate(180deg);
+  }
+  .settings .body {
+    padding: 0 20px 28px;
+  }
+  .settings .invite {
+    flex-wrap: wrap;
+  }
+  .settings .invite input {
+    flex-basis: 100%;
+  }
+  .settings .invite select {
+    flex: 1;
+  }
+}
