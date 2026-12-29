@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { H, W, type Rect } from "./board";
 
 const EDGE = 9; // width of the aluminium frame on screen
@@ -35,14 +35,20 @@ function aim(f: Focus, w: number, h: number, whole: number) {
   };
 }
 
-/** The board on the wall. It always fits the screen whole, so there is nothing to scroll. */
+/** The board on the wall. It fits the screen whole, except on phones held upright: those show half and swipe. */
 export function Frame(p: {
   surface: ReactNode;
   overlay?: (scale: number) => ReactNode;
   tray: ReactNode;
   /** On phones: the space being written in. The rest of the board moves out of view meanwhile. */
   focus?: Focus;
+  /** Show the board at twice the size that would fit, and swipe sideways for the rest. */
+  half?: boolean;
+  /** What scrolls sideways then. */
+  pane?: RefObject<HTMLDivElement | null>;
 }) {
+  const own = useRef<HTMLDivElement>(null);
+  const pane = p.pane ?? own;
   const wall = useRef<HTMLDivElement>(null);
   const tray = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
@@ -62,9 +68,30 @@ export function Frame(p: {
   }, []);
 
   const whole = Math.max(0.05, Math.min(room.w / W, room.h / H));
-  const { scale, x, y } = p.focus && room.h > 0 ? aim(p.focus, room.w, room.h, whole) : { scale: whole, x: 0, y: 0 };
-  const w = p.focus ? Math.min(room.w, W * scale) : W * scale;
+  const half = p.half && !p.focus;
+  const { scale, x, y } =
+    p.focus && room.h > 0
+      ? aim(p.focus, room.w, room.h, whole)
+      : { scale: half ? Math.max(whole, Math.min((2 * room.w) / W, room.h / H)) : whole, x: 0, y: 0 };
+  const w = p.focus || half ? Math.min(room.w, W * scale) : W * scale;
   const h = p.focus ? Math.min(room.h, H * scale) : H * scale;
+
+  // Zooming in on a space and back must not lose the place. Both are in board units.
+  const left = useRef(0);
+  const visited = useRef<Rect>(undefined);
+  if (p.focus) visited.current = p.focus.rect;
+  useLayoutEffect(() => {
+    if (!half || room.w <= 0) return;
+    const seen = w / scale;
+    const r = visited.current;
+    visited.current = undefined;
+    if (r) {
+      const shown = Math.min(r.x + r.w, left.current + seen) - Math.max(r.x, left.current);
+      if (shown < Math.min(r.w, seen) / 2) left.current = r.x;
+    }
+    pane.current!.scrollLeft = left.current * scale;
+  }, [half, scale, w]);
+
   return (
     <div className="wall" ref={wall}>
       <div className="mount" style={{ width: w + 2 * EDGE }}>
@@ -75,19 +102,29 @@ export function Frame(p: {
           <i className="corner" />
           <div className="glass" style={{ width: w, height: h }}>
             <div
-              className="surface"
-              style={{ width: W, height: H, transform: `translate(${-x * scale}px, ${-y * scale}px) scale(${scale})` }}
-              // Pressing beside the text being written keeps it open.
-              onMouseDown={(e) => !(e.target instanceof HTMLTextAreaElement) && e.preventDefault()}
+              ref={pane}
+              className={`pane${half ? " half" : ""}`}
+              onScroll={(e) => {
+                if (half) left.current = e.currentTarget.scrollLeft / scale;
+              }}
             >
-              {p.surface}
-            </div>
-            <div className="shine" />
-            {room.w > 0 && p.overlay && (
-              <div className="overlay" style={{ left: -x * scale, top: -y * scale }}>
-                {p.overlay(scale)}
+              <div className="all" style={{ width: half ? W * scale : w, height: h }}>
+                <div
+                  className="surface"
+                  style={{ width: W, height: H, transform: `translate(${-x * scale}px, ${-y * scale}px) scale(${scale})` }}
+                  // Pressing beside the text being written keeps it open.
+                  onMouseDown={(e) => !(e.target instanceof HTMLTextAreaElement) && e.preventDefault()}
+                >
+                  {p.surface}
+                </div>
+                <div className="shine" style={{ width: w, height: h }} />
+                {room.w > 0 && p.overlay && (
+                  <div className="overlay" style={{ left: -x * scale, top: -y * scale }}>
+                    {p.overlay(scale)}
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
         </div>
         <div className="tray" ref={tray}>

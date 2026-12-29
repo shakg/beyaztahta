@@ -31,6 +31,7 @@ import { caretAt, inkAt, layout, layoutNote } from "./fit";
 import { Frame, type Focus } from "./Frame";
 import { DeleteIcon, EraseIcon, GripIcon, LineIcon, MinusIcon, PencilIcon, PlusIcon, StickerIcon, TextIcon, TitleIcon } from "./icons";
 import { InkFilter } from "./Ink";
+import { Minimap } from "./Minimap";
 import { MAX_ITEMS, MAX_NOTE, NOTE, fitSize, itemRect, nameOf, newId, sizeOf, step, within, type Item as Thing, type Look } from "./items";
 import { useLive, type Op } from "./live";
 import { BIT, bitsAt, retype, toggle, type Kind } from "./marks";
@@ -38,7 +39,7 @@ import { Corner, Sheet, Stamp, useEscape } from "./Sticky";
 import { Stroke, Surface } from "./Surface";
 import { TextLook } from "./TextLook";
 import { Tray } from "./Tray";
-import { useCompact, useVisibleArea } from "./useCompact";
+import { useCompact, useUpright, useVisibleArea } from "./useCompact";
 import type { Session, User } from "./api";
 import type { HTMLAttributes, ReactNode } from "react";
 
@@ -100,6 +101,8 @@ interface Notice {
 
 export function Board(p: { id: string; user: User; session: Session; onSessionChange(): void }) {
   const compact = useCompact();
+  const upright = useUpright();
+  const pane = useRef<HTMLDivElement>(null);
   const area = useVisibleArea();
   const [color, setColor] = useState<Color>("black");
   const [menu, setMenu] = useState<MenuAt>();
@@ -549,7 +552,10 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             drag={
               canWrite && view.lines.length > 0 && !(compact && editing)
                 ? {
-                    start: () => finish(),
+                    start: () => {
+                      closeMenu();
+                      finish();
+                    },
                     move: (x, y, box) => dragCell(cell.id, x, y, box, rect, scale),
                     end: dropCell,
                     cancel: () => setMoving(undefined),
@@ -630,6 +636,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
                 canWrite && !(compact && editing)
                   ? {
                       start: (x, y) => {
+                        closeMenu();
                         finish();
                         const p = toBoard(x, y);
                         grab.current = { x: p.x - item.x, y: p.y - item.y };
@@ -738,9 +745,11 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     focus = { rect: close.rect, size: block.size, caret: caretAt(editing.text, caret, block, title) };
   }
 
+  const half = compact && upright && !focus;
+
   return (
     <main
-      className={`app${compact ? " compact" : ""}${focus ? " close" : ""}`}
+      className={`app${compact ? " compact" : ""}${focus ? " close" : ""}${half ? " upright" : ""}`}
       style={{ height: area.height, top: area.top }}
     >
       <InkFilter />
@@ -748,6 +757,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         surface={surface}
         overlay={overlay}
         focus={focus}
+        half={half}
+        pane={pane}
         tray={
           <Tray
             canWrite={me !== undefined && me.role !== "viewer"}
@@ -782,10 +793,13 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         }
       />
 
+      {half && <Minimap pane={pane} view={view} items={items} />}
+
       {compact && !focus && (
         <p className="hint">
+          {half && "Swipe to look around. "}
           {canWrite
-            ? "Tap a space to write in it. Hold it to add a row or column. Drag it to move it."
+            ? "Tap a space to write. Hold it to add a row or column, or hold and drag to move it."
             : "Tap a space to read it up close. Hold it to see who wrote it."}
         </p>
       )}
@@ -982,6 +996,7 @@ function Popup(p: {
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const outside = useRef(false);
   const [at, setAt] = useState({ left: p.x, top: p.y });
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -1003,7 +1018,13 @@ function Popup(p: {
   return (
     <div
       className="backdrop"
-      onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}
+      onPointerDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.pointerType === "mouse") p.onClose();
+        else outside.current = true;
+      }}
+      // For a finger only now, or the same tap would go on to write in the space below.
+      onClick={(e) => e.target === e.currentTarget && outside.current && p.onClose()}
       onContextMenu={(e) => e.preventDefault()}
     >
       <div
@@ -1098,7 +1119,12 @@ interface PressProps extends HTMLAttributes<HTMLDivElement> {
   };
 }
 
-/** Click or tap to press. Right-click, or hold a finger still, for the menu. */
+const EDGE = 36; // px from the side of the board where dragging something scrolls it
+
+/**
+ * Click or tap to press. Right-click, or hold a finger still, for the menu.
+ * A mouse drags right away. A finger has to hold first, because a swipe looks around the board.
+ */
 function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
   const hold = useRef<{ timer: number; x: number; y: number }>(undefined);
   const held = useRef(false);
@@ -1115,6 +1141,38 @@ function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
     if (dragging) drag?.cancel();
     setDragging(false);
   };
+  // Holding already opened the menu. If the finger then moves, it is a drag, and must not scroll.
+  // React listens passively, so this can't be a prop.
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const still = (e: TouchEvent) => held.current && e.cancelable && e.preventDefault();
+    const node = el.current!;
+    node.addEventListener("touchmove", still, { passive: false });
+    return () => node.removeEventListener("touchmove", still);
+  }, []);
+
+  // At the side of the board, it scrolls along for as long as the finger stays there.
+  const finger = useRef({ x: 0, y: 0 });
+  const dragNow = useRef(drag);
+  dragNow.current = drag;
+  useEffect(() => {
+    if (!dragging) return;
+    const pane = el.current!.closest(".pane")!;
+    let frame = 0;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      const { x, y } = finger.current;
+      const box = pane.getBoundingClientRect();
+      const past = Math.min(0, x - box.left - EDGE) + Math.max(0, x - box.right + EDGE);
+      if (!past) return;
+      const was = pane.scrollLeft;
+      pane.scrollLeft += Math.max(-10, Math.min(past / 3, 10));
+      if (pane.scrollLeft !== was) dragNow.current?.move(x, y, el.current!.getBoundingClientRect());
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [dragging]);
+
   const cancelNow = useRef(cancel);
   cancelNow.current = cancel;
   useEffect(() => {
@@ -1127,29 +1185,36 @@ function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
   return (
     <div
       {...rest}
+      ref={el}
       onPointerDown={(e) => {
         stop();
         held.current = false;
         from.current = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined;
         // Hold on to the pointer now: a quick drag leaves the cell before its first move.
         if (drag && from.current) e.currentTarget.setPointerCapture(e.pointerId);
+        finger.current = { x: e.clientX, y: e.clientY };
         if (e.pointerType === "mouse" || !e.isPrimary) return;
         const { clientX: x, clientY: y } = e;
         const timer = window.setTimeout(() => {
           held.current = true;
-          from.current = undefined;
+          if (from.current) from.current = { ...finger.current };
           navigator.vibrate?.(12);
           onMenu(x, y);
         }, HOLD);
         hold.current = { timer, x, y };
       }}
       onPointerMove={(e) => {
+        if (e.isPrimary) finger.current = { x: e.clientX, y: e.clientY };
         const h = hold.current;
         if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) stop();
         const f = from.current;
         if (!drag || !f) return;
         if (!dragging) {
           if (Math.hypot(e.clientX - f.x, e.clientY - f.y) < 8) return;
+          if (e.pointerType !== "mouse" && !held.current) {
+            if (!hold.current) from.current = undefined; // a swipe
+            return;
+          }
           held.current = true; // so that letting go doesn't count as a click
           setDragging(true);
           drag.start(f.x, f.y);
@@ -1282,10 +1347,10 @@ function LineHandle(p: {
   const from = useRef<{ at: number; pos: number; moved: boolean }>(undefined);
   const hold = useRef(0);
   useEffect(() => () => clearTimeout(hold.current), []);
-  const grip = p.compact ? 40 : 16;
+  const grip = p.compact ? 30 : 16;
   // For fingers only the middle of the line can be grabbed, so that taps beside it still write.
   const length = (v ? rect.h : rect.w) * scale;
-  const reach = p.compact ? Math.min(72, length) : length;
+  const reach = p.compact ? Math.min(48, length) : length;
   const start = (v ? rect.y : rect.x) * scale + (length - reach) / 2;
   const style = v
     ? { left: line.pos * scale - grip / 2, top: start, width: grip, height: reach }

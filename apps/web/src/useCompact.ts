@@ -13,6 +13,19 @@ export function useCompact(): boolean {
   );
 }
 
+const upright = matchMedia("(max-width: 600px) and (max-aspect-ratio: 1/1)");
+
+/** True on phones held upright, where the whole board would be too small to read. */
+export function useUpright(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      upright.addEventListener("change", cb);
+      return () => upright.removeEventListener("change", cb);
+    },
+    () => upright.matches,
+  );
+}
+
 /** The part of the screen left above the on-screen keyboard. */
 export function useVisibleArea() {
   const view = window.visualViewport;
