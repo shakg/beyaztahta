@@ -1,7 +1,5 @@
 # beyaztahta
 
-The compose service, database and old SQLite file keep the first name, `whiteb`. Renaming them would break the Dokploy domain or leave existing boards behind.
-
 A digital twin of a real 200 x 100 cm whiteboard. It fits the screen, it doesn't scroll, and when it's full you erase something.
 
 [![Walkthrough: click to write, right-click to add a row or column, pick a marker, share the board, write together, drag to resize or move, wipe it clean](docs/walkthrough.webp)](https://beyaztahta.app/walkthrough.mp4)

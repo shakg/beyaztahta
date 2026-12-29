@@ -1,3 +1,5 @@
+# The services and database keep the first name, whiteb. Renaming them would break
+# the Dokploy domain or leave existing boards behind.
 services:
   whiteb:
     build: .
