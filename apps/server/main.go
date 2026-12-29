@@ -1,4 +1,4 @@
-// Command server runs whiteb: sign-in, sharing, live boards and the web app.
+// Command server runs beyaztahta: sign-in, sharing, live boards and the web app.
 package main
 
 import (
@@ -316,7 +316,7 @@ func main() {
 		defer cancel()
 		srv.Shutdown(down)
 	}()
-	log.Printf("whiteb is on %s", cfg.PublicURL)
+	log.Printf("beyaztahta is on %s", cfg.PublicURL)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

@@ -56,10 +56,10 @@ export function SignIn(p: { session: Session }) {
         surface={
           <>
             <div className="block" style={{ left: 90, top: 70, width: 1700 }}>
-              <Writing text="whiteb" color="black" size={210} seed="whiteb" />
+              <Writing text="beyaztahta" color="black" size={210} seed="beyaztahta" />
             </div>
             <svg className="lines" aria-hidden="true">
-              <path className="drawn blue" pathLength={1} d={stroke("whiteb", "h", 96, 330, 470, 9)} />
+              <path className="drawn blue" pathLength={1} d={stroke("beyaztahta", "h", 96, 330, 860, 9)} />
             </svg>
             <div className="block" style={{ left: 96, top: 390, width: 1300 }}>
               <Writing text={"A whiteboard like the real one.\nWhen it’s full, erase something."} color="blue" size={74} seed="tag" />
