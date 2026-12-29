@@ -29,6 +29,7 @@ type Op struct {
 	Field string  `json:"field"`
 	Text  string  `json:"text"`
 	Color string  `json:"color"`
+	Marks []Mark  `json:"marks"` // write
 	Pos   float64 `json:"pos"`
 	To    string  `json:"to"`   // place: the cell to move next to
 	Side  string  `json:"side"` // place: left, right, top, bottom or swap
@@ -236,7 +237,7 @@ func (h *Hub) saver(r *Room) {
 // serve runs one connection. opened is false when the browser is only
 // reconnecting to a board it already had open.
 func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *User, opened, patches bool) {
-	ws.SetReadLimit(32 << 10)
+	ws.SetReadLimit(96 << 10) // a full space where every letter is marked
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -499,7 +500,7 @@ func (r *Room) apply(c *Client, op Op) error {
 		return r.doc.split(op.ID, op.Dir, op.Color)
 	case "write":
 		old := r.doc.ink(op.ID, op.Field)
-		if err := r.doc.write(op.ID, op.Field, op.Text, op.Color); err != nil {
+		if err := r.doc.write(op.ID, op.Field, op.Text, op.Color, op.Marks...); err != nil {
 			return err
 		}
 		r.doc.ink(op.ID, op.Field).sign(old, c.user.ID)

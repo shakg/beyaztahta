@@ -1,3 +1,4 @@
+import { sameMarks } from "./marks";
 import { H, W, type Ink, type Rect } from "./board";
 
 // Things stuck on the board: post-its and stickers. The names, sizes and limits
@@ -176,6 +177,7 @@ export function reuseItems(old: Item[] = [], next: Item[] = []): Item[] {
       o.size === i.size &&
       o.text?.text === i.text?.text &&
       o.text?.color === i.text?.color &&
+      sameMarks(o.text?.marks, i.text?.marks) &&
       o.text?.by?.join() === i.text?.by?.join();
     return same ? o : i;
   });

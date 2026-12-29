@@ -1,6 +1,7 @@
 // The shape of a board. Units are millimetres of a real 200 x 100 cm whiteboard.
 // The limits mirror apps/server/doc.go.
 
+import { sameMarks } from "./marks";
 import { reuseItems, type Item } from "./items";
 
 export const W = 2000;
@@ -17,9 +18,18 @@ export type Field = "title" | "text";
 
 export const COLORS: Color[] = ["black", "blue", "red", "green"];
 
+/** Part of a text that is bold, italic or struck through. Marks are in order and don't overlap. */
+export interface Mark {
+  from: number;
+  to: number;
+  b?: boolean;
+  i?: boolean;
+  s?: boolean;
+}
 export interface Ink {
   text: string;
   color: Color;
+  marks?: Mark[];
   /** Ids of the people who wrote it. "" stands for someone from before this was kept. */
   by?: string[];
 }
@@ -104,7 +114,7 @@ export function withInk(c: Cell, field: Field, ink?: Ink): Cell {
   return { ...c, [field]: ink?.text.trim() ? ink : undefined };
 }
 
-const sameInk = (a?: Ink, b?: Ink) => a?.text === b?.text && a?.color === b?.color && a?.by?.join() === b?.by?.join();
+const sameInk = (a?: Ink, b?: Ink) => a?.text === b?.text && a?.color === b?.color && sameMarks(a?.marks, b?.marks) && a?.by?.join() === b?.by?.join();
 
 const sameStyle = (a: Style = {}, b: Style = {}) =>
   a.titleSize === b.titleSize && a.textSize === b.textSize && a.align === b.align && a.valign === b.valign;

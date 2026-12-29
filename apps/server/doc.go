@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -42,7 +43,38 @@ var errBadOp = errors.New("malformed operation")
 type Ink struct {
 	Text  string   `json:"text"`
 	Color string   `json:"color"`
+	Marks []Mark   `json:"marks,omitempty"`
 	By    []string `json:"by,omitempty"` // who wrote it, see authors.go
+}
+
+// Mark makes part of a text bold, italic or struck through. From and To count
+// UTF-16 units, as browsers do.
+type Mark struct {
+	From   int  `json:"from"`
+	To     int  `json:"to"`
+	Bold   bool `json:"b,omitempty"`
+	Italic bool `json:"i,omitempty"`
+	Struck bool `json:"s,omitempty"`
+}
+
+func units(text string) int {
+	n := 0
+	for _, r := range text {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// validMarks reports whether marks are in order, apart and inside the text.
+func validMarks(text string, marks []Mark) bool {
+	at := 0
+	for _, m := range marks {
+		if m.From < at || m.To <= m.From || !(m.Bold || m.Italic || m.Struck) {
+			return false
+		}
+		at = m.To
+	}
+	return at == 0 || at <= units(text)
 }
 
 // Style is how the writing in a cell looks. What is empty has the default: large
@@ -244,12 +276,12 @@ func (d *Doc) split(id, dir, color string) error {
 	return nil
 }
 
-func (d *Doc) write(id, field, text, color string) error {
-	if !validColor(color) || !utf8.ValidString(text) {
+func (d *Doc) write(id, field, text, color string, marks ...Mark) error {
+	if !validColor(color) || !utf8.ValidString(text) || !validMarks(text, marks) {
 		return errBadOp
 	}
 	if i := d.item(id); i != nil {
-		return i.write(field, text, color)
+		return i.write(field, text, color, marks)
 	}
 	n, _, err := d.cell(id)
 	if err != nil {
@@ -271,7 +303,7 @@ func (d *Doc) write(id, field, text, color string) error {
 		*slot = nil
 		return nil
 	}
-	*slot = &Ink{Text: text, Color: color}
+	*slot = &Ink{Text: text, Color: color, Marks: marks}
 	return nil
 }
 
@@ -350,10 +382,17 @@ func join(a, b *Node, dir string) (*Node, error) {
 	case a.leaf() && b.leaf():
 		m := &Node{ID: a.ID, Title: a.Title, Style: a.Style}
 		parts, color, by := []string{}, "", []string{}
+		var marks []Mark
+		at := 0
 		add := func(i *Ink) {
 			if i == nil {
 				return
 			}
+			for _, m := range i.Marks {
+				m.From, m.To = m.From+at, m.To+at
+				marks = append(marks, m)
+			}
+			at += units(i.Text) + 1 // the new line between two parts
 			parts = append(parts, i.Text)
 			by = addAuthors(by, i.authors()...)
 			if color == "" {
@@ -371,7 +410,7 @@ func join(a, b *Node, dir string) (*Node, error) {
 			if utf8.RuneCountInString(text) > maxText {
 				return nil, errTooLong
 			}
-			m.Text = &Ink{Text: text, Color: color, By: by}
+			m.Text = &Ink{Text: text, Color: color, Marks: marks, By: by}
 		}
 		return m, nil
 	case a.Dir == dir:

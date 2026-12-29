@@ -1,5 +1,6 @@
-import { memo } from "react";
-import type { Color, Dir } from "./board";
+import { memo, type ReactNode } from "react";
+import type { Color, Dir, Mark } from "./board";
+import { BIT, sameMarks, toBits } from "./marks";
 
 /** Small repeatable randomness, so everyone sees the same hand. */
 function wobble(seed: string) {
@@ -23,18 +24,36 @@ export function drift(text: string, seed: string): { off: number; wet: number }[
   });
 }
 
+interface WritingProps {
+  text: string;
+  color: Color;
+  marks?: Mark[];
+  size: number;
+  seed: string;
+}
+
 /** Text in marker. Letters drift off the baseline and vary in ink, without changing how lines wrap. */
-export const Writing = memo(function Writing(p: { text: string; color: Color; size: number; seed: string }) {
-  const sway = drift(p.text, p.seed);
-  return (
-    <div className={`hand ink ${p.color}`} style={{ fontSize: p.size }}>
-      {Array.from(p.text).map((ch, i) => {
-        const { off, wet } = sway[i];
-        if (ch === "\n" || ch === " ") return ch;
-        return (
+export const Writing = memo(
+  function Writing(p: WritingProps) {
+    const sway = drift(p.text, p.seed);
+    const bits = p.marks && toBits(p.text.length, p.marks);
+    const out: ReactNode[] = [];
+    let struck: ReactNode[] | undefined;
+    let unit = 0;
+    Array.from(p.text).forEach((ch, i) => {
+      const { off, wet } = sway[i];
+      const on = bits?.[unit] ?? 0;
+      unit += ch.length;
+      if (!(on & BIT.s)) struck = undefined;
+      else if (!struck) out.push(<s key={`s${i}`}>{(struck = [])}</s>); // one line through all of it, spaces too
+      (struck ?? out).push(
+        ch === "\n" || ch === " " ? (
+          ch
+        ) : (
           // Paler through its colour: opacity would give every letter a layer of its own.
           <span
             key={i}
+            className={on & 3 ? `${on & BIT.b ? "bold " : ""}${on & BIT.i ? "italic" : ""}` : undefined}
             style={{
               top: `${off.toFixed(3)}em`,
               color: wet < 1 ? `color-mix(in srgb, var(--ink) ${Math.round(wet * 100)}%, transparent)` : undefined,
@@ -42,11 +61,18 @@ export const Writing = memo(function Writing(p: { text: string; color: Color; si
           >
             {ch}
           </span>
-        );
-      })}
-    </div>
-  );
-});
+        ),
+      );
+    });
+    return (
+      <div className={`hand ink ${p.color}`} style={{ fontSize: p.size }}>
+        {out}
+      </div>
+    );
+  },
+  (a, b) =>
+    a.text === b.text && a.color === b.color && a.size === b.size && a.seed === b.seed && sameMarks(a.marks, b.marks),
+);
 
 /** A line drawn by hand: nearly straight, never quite. */
 export function stroke(seed: string, dir: Dir, x: number, y: number, length: number, sway = 3.2): string {

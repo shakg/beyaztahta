@@ -4,12 +4,14 @@ import { COLORS, H, W, place, type Doc, type Ink } from "./board";
 import { layout, layoutNote, type Block } from "./fit";
 import { NOTE, boxOf, drawing, sizeOf, tilt } from "./items";
 import { drift, stroke, swipe } from "./Ink";
+import { BIT, toBits } from "./marks";
 
 // The board as a picture that needs nothing else: the handwriting is inside the
 // file. Geometry, ink filter and colours all come from what the screen uses.
 
 const FRAME = 12;
 const PNG_SCALE = 2;
+const BOLD = 0.042; // as in .ink .bold
 const FONTS = "'Caveat Brush','Caveat Brush Ext','Comic Sans MS',cursive";
 
 const escape = (s: string) =>
@@ -48,7 +50,7 @@ function* pieces(text: string): Generator<{ at: number; text: string }> {
 }
 
 /** Has the browser wrap the text as it does on the board, then notes where each letter landed. */
-function letters(ink: Ink, block: Block, seed: string, oneLine: boolean): string {
+function letters(ink: Ink, block: Block, seed: string, oneLine: boolean, paint: string): string {
   const box = document.createElement("div");
   box.className = "rulerbox";
   const page = document.createElement("div");
@@ -78,7 +80,11 @@ function letters(ink: Ink, block: Block, seed: string, oneLine: boolean): string
 
     const spot = document.createRange();
     let out = "";
+    const bits = toBits(ink.text.length, ink.marks);
+    const strikes: { line: number; from: number; to: number }[] = [];
+    let strike: (typeof strikes)[number] | undefined;
     for (const { at, text } of pieces(ink.text)) {
+      if (!(bits[at] & BIT.s)) strike = undefined;
       if (!text.trim()) continue;
       spot.setStart(words, at);
       spot.setEnd(words, at + text.length);
@@ -87,9 +93,20 @@ function letters(ink: Ink, block: Block, seed: string, oneLine: boolean): string
       const { off, wet } = sway[nth.get(at) ?? 0];
       const x = (r.left - left).toFixed(1);
       const y = (line * lineHeight + baseline + off * block.size).toFixed(1);
-      out += `<tspan x="${x}" y="${y}" fill-opacity="${Math.min(1, wet).toFixed(2)}">${escape(text)}</tspan>`;
+      const ink = Math.min(1, wet).toFixed(2);
+      const bold = bits[at] & BIT.b ? ` stroke="${paint}" stroke-width="${block.size * BOLD}" stroke-opacity="${ink}"` : "";
+      const italic = bits[at] & BIT.i ? ` font-style="italic"` : "";
+      out += `<tspan x="${x}" y="${y}" fill-opacity="${ink}"${bold}${italic}>${escape(text)}</tspan>`;
+      if (bits[at] & BIT.s) {
+        if (strike?.line !== line) strikes.push((strike = { line, from: r.left - left, to: 0 }));
+        strike.to = r.right - left;
+      }
     }
-    return out;
+    const through = strikes.map(({ line, from, to }) => {
+      const y = line * lineHeight + baseline - block.size * 0.27;
+      return `<path stroke="${paint}" stroke-width="${block.size * 0.07}" d="${stroke(`${seed}${line}/${from}`, "h", from, y, to - from, block.size * 0.04)}"/>`;
+    });
+    return `<text font-size="${block.size}" fill="${paint}">${out}</text>${through.join("")}`;
   } finally {
     box.remove();
   }
@@ -111,7 +128,7 @@ export async function toSVG(doc: Doc, name: string): Promise<string> {
       b.y,
       b.w,
       b.h,
-      `<text font-size="${b.size}" fill="${paint[ink.color]}">${letters(ink, b, seed, oneLine)}</text>`,
+      letters(ink, b, seed, oneLine, paint[ink.color]),
     );
 
   const smudges = doc.smudges

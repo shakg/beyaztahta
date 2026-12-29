@@ -31,7 +31,7 @@ export const Stuck = memo(function Stuck({ item, straight }: { item: Item; strai
       {l && (
         <div className="zoomed" style={{ transform: `scale(${size / NOTE})` }}>
           <div className="block" style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
-            <Writing text={item.text!.text} color={item.text!.color} size={l.size} seed={item.id} />
+            <Writing text={item.text!.text} color={item.text!.color} marks={item.text!.marks} size={l.size} seed={item.id} />
           </div>
         </div>
       )}

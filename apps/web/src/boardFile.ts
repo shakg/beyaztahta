@@ -1,4 +1,4 @@
-import { COLORS, H, MAX_FONT, MAX_TEXT, MAX_TITLE, MIN_FONT, MIN_H, MIN_W, W, type Color, type Dir, type Doc, type Ink, type Node, type Rect, type Style } from "./board";
+import { COLORS, H, MAX_FONT, MAX_TEXT, MAX_TITLE, MIN_FONT, MIN_H, MIN_W, W, type Color, type Dir, type Doc, type Ink, type Mark, type Node, type Rect, type Style } from "./board";
 import { MAX_ITEMS, MAX_NOTE, PAPERS, STICKERS, fitSize, within, type Item, type Look } from "./items";
 
 // The JSON a board is exported to and imported from. It holds the lines, the
@@ -31,7 +31,7 @@ export interface BoardFile {
   items?: PlainItem[];
 }
 
-const plainInk = (i?: Ink): Ink | undefined => i && { text: i.text, color: i.color };
+const plainInk = (i?: Ink): Ink | undefined => i && { text: i.text, color: i.color, marks: i.marks };
 
 const plain = (n: Node): PlainNode =>
   n.dir
@@ -56,12 +56,27 @@ const color = (v: unknown): Color => {
   return v as Color;
 };
 
+function marks(v: unknown, length: number): Mark[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  let end = 0;
+  if (!Array.isArray(v)) throw new BadFile("Some bold or italic writing in it is damaged.");
+  return v.map((one) => {
+    const { from, to, b, i, s } = fields(one, "Some bold or italic writing");
+    const place = typeof from === "number" && typeof to === "number" && Number.isInteger(from) && Number.isInteger(to);
+    if (!place || from < end || to <= from || to > length || ![b, i, s].includes(true)) {
+      throw new BadFile("Some bold or italic writing in it is damaged.");
+    }
+    end = to;
+    return { from, to, b: b === true || undefined, i: i === true || undefined, s: s === true || undefined };
+  });
+}
+
 function ink(v: unknown, limit: number): Ink | undefined {
   if (v === undefined || v === null) return undefined;
-  const { text, color: c } = fields(v, "Some writing");
+  const { text, color: c, marks: raw } = fields(v, "Some writing");
   if (typeof text !== "string") throw new BadFile("Some writing is missing or malformed.");
   if (Array.from(text).length > limit) throw new BadFile("Some writing in it is too long for one space.");
-  return { text, color: color(c) };
+  return { text, color: color(c), marks: marks(raw, text.length) };
 }
 
 function style(v: unknown): Style | undefined {

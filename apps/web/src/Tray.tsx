@@ -1,6 +1,8 @@
 import { COLORS, type Color, type Field } from "./board";
 import { GearIcon } from "./icons";
 import type { Person } from "./live";
+import { BIT, type Kind } from "./marks";
+import type { ReactNode } from "react";
 import { Picture } from "./Sticky";
 
 const MAGNETS = ["#d8a21b", "#2f6fb5", "#b8433f", "#3f8558", "#6d5a9c"];
@@ -28,6 +30,8 @@ interface Props {
   self?: string;
   /** On phones, while writing: choose the title or the text, and finish. Post-its have no title, so no field. */
   writing?: { field?: Field; onField(f: Field): void; onDone(): void };
+  /** While writing: what the selection looks like, in bits, and how to change it. */
+  format?: { on: number; onToggle(k: Kind): void };
   onColor(c: Color): void;
   /** Something from the sheet of stickers is in hand. */
   holding: boolean;
@@ -84,14 +88,45 @@ export function Tray(p: Props) {
       ) : (
         <span className="traynote">You can view this board</span>
       )}
+      {!p.writing && p.format && <Format {...p.format} />}
       {p.hint && <span className="traynote">Click the board to write. Right-click to add a row or column.</span>}
-      {p.writing ? <WritingButtons {...p.writing} /> : <People {...p} />}
+      {p.writing ? <WritingButtons {...p.writing} format={p.format} /> : <People {...p} />}
     </>
   );
 }
 
-function WritingButtons(p: NonNullable<Props["writing"]>) {
+const LOOKS: [Kind, string, string, ReactNode][] = [
+  ["b", "Bold", "B", <b>B</b>],
+  ["i", "Italic", "I", <em>I</em>],
+  ["s", "Strikethrough", "Shift+X", <s>S</s>],
+];
+const CTRL = /Mac|iP(hone|ad)/.test(navigator.platform) ? "Cmd" : "Ctrl";
+
+function Format(p: NonNullable<Props["format"]>) {
   return (
+    <div className="format" role="group" aria-label="Letters">
+      {LOOKS.map(([kind, name, key, shown]) => (
+        <button
+          key={kind}
+          aria-label={name}
+          title={`${name} (${CTRL}+${key})`}
+          aria-pressed={(p.on & BIT[kind]) !== 0}
+          onMouseDown={keepFocus}
+          onClick={() => p.onToggle(kind)}
+        >
+          {shown}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function WritingButtons(p: NonNullable<Props["writing"]> & Pick<Props, "format">) {
+  return (
+    <>
+    <button className="primary done" onMouseDown={keepFocus} onClick={p.onDone}>
+      Done
+    </button>
     <div className="writingbar">
       {p.field && (
         <div className="fields" role="group" aria-label="What to write">
@@ -107,10 +142,9 @@ function WritingButtons(p: NonNullable<Props["writing"]>) {
           ))}
         </div>
       )}
-      <button className="primary" onMouseDown={keepFocus} onClick={p.onDone}>
-        Done
-      </button>
+      {p.format && <Format {...p.format} />}
     </div>
+    </>
   );
 }
 
