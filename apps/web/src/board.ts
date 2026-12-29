@@ -23,11 +23,12 @@ export interface Ink {
   /** Ids of the people who wrote it. "" stands for someone from before this was kept. */
   by?: string[];
 }
-export type Size = "s" | "m" | "l" | "xl";
+export const MIN_FONT = 12;
+export const MAX_FONT = 200;
 /** How the writing in a space looks. What is missing has the default: large, from the top left. */
 export interface Style {
-  title?: Exclude<Size, "l">;
-  text?: Exclude<Size, "l">;
+  titleSize?: number;
+  textSize?: number;
   align?: "center" | "right";
   valign?: "middle" | "bottom";
 }
@@ -106,7 +107,7 @@ export function withInk(c: Cell, field: Field, ink?: Ink): Cell {
 const sameInk = (a?: Ink, b?: Ink) => a?.text === b?.text && a?.color === b?.color && a?.by?.join() === b?.by?.join();
 
 const sameStyle = (a: Style = {}, b: Style = {}) =>
-  a.title === b.title && a.text === b.text && a.align === b.align && a.valign === b.valign;
+  a.titleSize === b.titleSize && a.textSize === b.textSize && a.align === b.align && a.valign === b.valign;
 
 const sameCell = (a: Cell, b: Cell) =>
   a.id === b.id && sameInk(a.title, b.title) && sameInk(a.text, b.text) && sameStyle(a.style, b.style);

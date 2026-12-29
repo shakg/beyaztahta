@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
@@ -47,15 +48,50 @@ type Ink struct {
 // Style is how the writing in a cell looks. What is empty has the default: large
 // letters that start at the top left.
 type Style struct {
-	Title  string `json:"title,omitempty"`  // size: "s", "m" or "xl"
-	Text   string `json:"text,omitempty"`   // size: "s", "m" or "xl"
-	Align  string `json:"align,omitempty"`  // "center" or "right"
-	VAlign string `json:"valign,omitempty"` // "middle" or "bottom"
+	TitleSize int    `json:"titleSize,omitempty"`
+	TextSize  int    `json:"textSize,omitempty"`
+	Align     string `json:"align,omitempty"`  // "center" or "right"
+	VAlign    string `json:"valign,omitempty"` // "middle" or "bottom"
+}
+
+const (
+	minFont = 12
+	maxFont = 200
+)
+
+// UnmarshalJSON also reads the sizes of older boards, which had names.
+func (s *Style) UnmarshalJSON(raw []byte) error {
+	type plain Style
+	in := struct {
+		*plain
+		Title string `json:"title"`
+		Text  string `json:"text"`
+	}{plain: (*plain)(s)}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return err
+	}
+	named := func(size *int, name string, s, m, xl int) {
+		switch name {
+		case "":
+		case "s":
+			*size = s
+		case "m":
+			*size = m
+		case "xl":
+			*size = xl
+		default:
+			*size = -1 // not valid
+		}
+	}
+	named(&s.TitleSize, in.Title, 34, 48, 100)
+	named(&s.TextSize, in.Text, 25, 40, 80)
+	return nil
 }
 
 func (s *Style) valid() bool {
 	in := func(v string, all ...string) bool { return v == "" || slices.Contains(all, v) }
-	return s == nil || in(s.Title, "s", "m", "xl") && in(s.Text, "s", "m", "xl") &&
+	size := func(n int) bool { return n == 0 || n >= minFont && n <= maxFont }
+	return s == nil || size(s.TitleSize) && size(s.TextSize) &&
 		in(s.Align, "center", "right") && in(s.VAlign, "middle", "bottom")
 }
 

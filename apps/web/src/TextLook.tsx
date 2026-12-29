@@ -1,14 +1,7 @@
-import type { ReactNode } from "react";
-import type { Cell, Rect, Size, Style } from "./board";
-import { SIZES, layout } from "./fit";
-import { AlignIcon, VAlignIcon } from "./icons";
-
-const SIZE_NAMES: [Size, string, string][] = [
-  ["s", "S", "Small"],
-  ["m", "M", "Medium"],
-  ["l", "L", "Large"],
-  ["xl", "XL", "Extra large"],
-];
+import { useState, type ReactNode } from "react";
+import { MAX_FONT, MIN_FONT, type Cell, type Field, type Rect, type Style } from "./board";
+import { STOPS, chosen, layout } from "./fit";
+import { AlignIcon, MinusIcon, PlusIcon, VAlignIcon } from "./icons";
 
 interface Choice {
   name: string;
@@ -28,6 +21,54 @@ const Row = (p: { title: string; choices: Choice[] }) => (
   </fieldset>
 );
 
+/** A font size to type, with buttons beside it. */
+function SizeRow(p: { title: string; size: number; full: boolean; onPick(size: number): void }) {
+  const [typed, setTyped] = useState<string>();
+  const step = (by: 1 | -1) => {
+    const next = by > 0 ? STOPS.find((s) => s > p.size) : STOPS.filter((s) => s < p.size).at(-1);
+    setTyped(undefined);
+    if (next && !(by > 0 && p.full)) p.onPick(next);
+  };
+  return (
+    <fieldset>
+      <legend>{p.title}</legend>
+      <button type="button" aria-label={`${p.title}: smaller`} disabled={p.size <= MIN_FONT} onClick={() => step(-1)}>
+        <MinusIcon />
+      </button>
+      <input
+        inputMode="numeric"
+        aria-label={p.title}
+        value={typed ?? p.size}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          const digits = e.currentTarget.value.replace(/\D/g, "").slice(0, 3);
+          setTyped(digits);
+          const size = Number(digits);
+          if (size >= MIN_FONT && size <= MAX_FONT) p.onPick(size);
+        }}
+        onBlur={() => setTyped(undefined)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") setTyped(undefined);
+          const by = ({ ArrowUp: 1, ArrowDown: -1 } as const)[e.key as "ArrowUp"];
+          if (by) {
+            e.preventDefault();
+            step(by);
+          }
+          if (e.key.startsWith("Arrow")) e.stopPropagation(); // the menu moves between buttons with these
+        }}
+      />
+      <button
+        type="button"
+        aria-label={`${p.title}: bigger`}
+        disabled={p.full || p.size >= MAX_FONT}
+        onClick={() => step(1)}
+      >
+        <PlusIcon />
+      </button>
+    </fieldset>
+  );
+}
+
 /** The text size and alignment of one space. Every choice shows on the board right away. */
 export function TextLook(p: {
   cell: Cell;
@@ -38,22 +79,33 @@ export function TextLook(p: {
 }) {
   const style = p.cell.style ?? {};
   const set = (change: Partial<Style>) => p.onChange({ ...style, ...change });
-  const sizes = (field: "title" | "text") =>
-    SIZE_NAMES.map(([size, shown, name]) => ({
-      name,
-      shown,
-      on: (style[field] ?? "l") === size,
-      pick: () => set({ [field]: size === "l" ? undefined : size }),
-    }));
+  const resized = (field: Field, size: number): Style =>
+    field === "title" ? { ...style, titleSize: size } : { ...style, textSize: size };
+  const sizeIn = (field: Field, look: Style) => layout({ ...p.cell, style: look }, p.rect)[field].size;
 
-  const now = layout(p.cell, p.rect);
-  const smaller = (["title", "text"] as const).filter((f) => p.cell[f] && now[f].size < SIZES[f][style[f] ?? "l"]);
-  const names = smaller.map((f) => (f === "title" ? "title" : "content")).join(" and ");
+  // The number is the size on the board, not the chosen one, or the buttons would seem to do nothing.
+  const about = (field: Field) => {
+    const wanted = chosen(field, style);
+    if (!p.cell[field]) return { size: wanted, full: false, wanted };
+    const size = sizeIn(field, style);
+    const next = STOPS.find((s) => s > size);
+    return { size, full: next !== undefined && sizeIn(field, resized(field, next)) <= size, wanted };
+  };
+  const title = about("title");
+  const text = about("text");
+  const note = (name: string, { size, full, wanted }: typeof title) =>
+    full && (
+      <p>
+        {name}: {size} is the biggest that fits.{size < wanted && ` You chose ${wanted}.`}
+      </p>
+    );
 
   return (
     <div className="look">
-      <Row title="Title size" choices={sizes("title")} />
-      <Row title="Content size" choices={sizes("text")} />
+      <SizeRow title="Title size" size={title.size} full={title.full} onPick={(n) => p.onChange(resized("title", n))} />
+      {note("Title", title)}
+      <SizeRow title="Content size" size={text.size} full={text.full} onPick={(n) => p.onChange(resized("text", n))} />
+      {note("Content", text)}
       <Row
         title="Alignment"
         choices={(["left", "center", "right"] as const).map((to) => ({
@@ -72,7 +124,6 @@ export function TextLook(p: {
           pick: () => set({ valign: to === "top" ? undefined : to }),
         }))}
       />
-      {names && <p>The {names} had to be smaller to fit this space.</p>}
       {p.onAll && (
         <button type="button" onClick={p.onAll}>
           Use for every space

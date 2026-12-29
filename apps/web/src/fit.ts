@@ -1,4 +1,4 @@
-import type { Cell, Field, Rect, Size, Style } from "./board";
+import type { Cell, Field, Rect, Style } from "./board";
 import { NOTE } from "./items";
 
 // People write smaller as a space fills up. These are the sizes they go through,
@@ -7,12 +7,17 @@ const STEPS: Record<Field, number[]> = {
   title: [100, 84, 68, 58, 48, 40, 34, 28, 24, 20],
   text: [80, 66, 54, 46, 40, 34, 29, 25, 22, 19],
 };
-/** The size that writing starts at. */
-export const SIZES: Record<Field, Record<Size, number>> = {
-  title: { s: 34, m: 48, l: 68, xl: 100 },
-  text: { s: 25, m: 40, l: 54, xl: 80 },
-};
-// Nobody can write this small, but a space can end up with more than it holds, such
+/** The font sizes that - and + go through. Any size in between can be typed. */
+export const STOPS = [
+  12, 14, 16, 18, 20, 22, 25, 28, 31, 34, 37, 40, 44, 48, 54, 60, 68, 76, 84, 92, 100, 120, 140, 160, 180, 200,
+];
+const DOWN = STOPS.filter((s) => s > 18).reverse();
+/** The size that writing has when none is chosen and there is room. */
+const DEFAULT: Record<Field, number> = { title: 68, text: 54 };
+/** The size chosen for a space, which is the most the writing in it gets. */
+export const chosen = (field: Field, style?: Style) =>
+  (field === "title" ? style?.titleSize : style?.textSize) ?? DEFAULT[field];
+// Nobody gets this small by writing, but a space can end up with more than it holds, such
 // as when a line between two full ones is erased. It still has to stay inside.
 const TINY = [16, 13, 10, 8, 6];
 const NOTE_SIZES = [44, 38, 33, 29, 25, 22, 19];
@@ -97,8 +102,10 @@ const titleHeight = (size: number) => (size ? Math.ceil(size * 1.16) + 22 : 0);
 /** Picks the largest sizes that fit. The text gives way first, then the title. */
 function sizes(cell: Cell, w: number, h: number, room: number, titled: boolean) {
   const from = (field: Field) => {
-    const start = SIZES[field][cell.style?.[field] ?? "l"];
-    return STEPS[field].filter((s) => s <= start);
+    const start = chosen(field, cell.style);
+    // Finer steps under a chosen size, to end up as close to it as possible.
+    const steps = cell.style?.[`${field}Size`] ? DOWN : STEPS[field];
+    return [start, ...steps.filter((s) => s < start)];
   };
   const words = cell.title?.text ?? "";
   const body = cell.text?.text ?? "";
@@ -111,8 +118,9 @@ function sizes(cell: Cell, w: number, h: number, room: number, titled: boolean) 
     if (text) return { title, text, fits: true, cut: false };
   }
   const title = titles.at(-1) ?? TINY.find(wide);
+  const tiny = TINY.filter((s) => s < chosen("text", cell.style));
   const least = title ?? TINY[TINY.length - 1];
-  const text = [...from("text"), ...TINY].find(high(least));
+  const text = [...from("text"), ...tiny].find(high(least));
   return { title: least, text: text ?? TINY[TINY.length - 1], fits: false, cut: title === undefined || !text };
 }
 
