@@ -31,6 +31,7 @@ const (
 	errGone     = opError("Someone just erased that.")
 	errNoRoom   = opError("There is no room for another line here.")
 	errTooLong  = opError("This space is full. Erase something first.")
+	errLastCell = opError("This is the whole board. Wipe it instead.")
 	errCantJoin = opError("Erase the lines or text next to it first.")
 )
 
@@ -299,6 +300,39 @@ func (d *Doc) eraseCell(id string) error {
 	d.smudgeCell(n, r)
 	n.Title, n.Text = nil, nil
 	return nil
+}
+
+// deleteCell removes a cell, its writing and the line beside it. Whatever is on
+// the other side of that line takes over the space.
+func (d *Doc) deleteCell(id string) error {
+	n, r, err := d.cell(id)
+	if err != nil {
+		return err
+	}
+	p := parent(d.Root, id)
+	if p == nil {
+		return errLastCell
+	}
+	d.smudgeCell(n, r)
+	if p.A == n {
+		*p = *p.B
+	} else {
+		*p = *p.A
+	}
+	return nil
+}
+
+func parent(n *Node, id string) *Node {
+	if n.leaf() {
+		return nil
+	}
+	if n.A.ID == id || n.B.ID == id {
+		return n
+	}
+	if p := parent(n.A, id); p != nil {
+		return p
+	}
+	return parent(n.B, id)
 }
 
 func (d *Doc) wipe() {

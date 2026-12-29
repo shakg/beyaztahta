@@ -274,59 +274,57 @@ button {
   touch-action: manipulation;
   outline-offset: -4px;
 }
-.cell.busy {
+.app:not(.compact) .cell.busy {
   pointer-events: none;
 }
 .cell.picked {
   box-shadow: inset 0 0 0 2px #1b6fd0;
   background: #1b6fd00d;
 }
-.controls {
+.cell.open {
+  cursor: text;
+}
+.cell,
+.handle {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.backdrop {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  inset: 0;
+  z-index: 6;
 }
-.controls.low {
-  top: auto;
-  bottom: 10px;
-  transform: translateX(-50%);
-}
-.actions {
-  display: flex;
-  gap: 1px;
+.menu {
+  position: absolute;
+  min-width: 190px;
+  padding: 5px;
   border-radius: 9px;
-  overflow: hidden;
-  background: #56605f;
-  width: max-content;
-}
-.controls .actions,
-.eraseline {
-  box-shadow: 0 3px 9px #1b2a2c59;
-}
-.actions button,
-.eraseline {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 38px;
-  padding: 0 13px 0 10px;
-  border: 0;
   background: var(--graphite);
   color: #fff;
+  box-shadow: 0 8px 24px #1b2a2c73;
+  outline: 0;
+}
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
   font-weight: 550;
-  white-space: nowrap;
+  text-align: left;
 }
-.actions button:hover,
-.eraseline:hover {
+.compact .menu button {
+  height: 46px;
+}
+.menu button:hover,
+.menu button:focus-visible {
   background: #1b4db3;
-}
-.actions button:focus-visible {
-  outline-color: #fff;
-  outline-offset: -4px;
-}
-.actions .back {
-  padding: 0 9px;
+  outline: 0;
 }
 .icon {
   width: 20px;
@@ -366,18 +364,6 @@ button {
   background: #1b6fd01f;
   z-index: 1;
 }
-.eraseline {
-  display: none;
-  position: absolute;
-  height: 32px;
-  border-radius: 8px;
-}
-.handle:hover .eraseline,
-.handle.picked .eraseline,
-.handle:focus-visible .eraseline {
-  display: inline-flex;
-}
-
 /* Tray */
 
 .tray {
@@ -554,15 +540,15 @@ button {
   gap: 12px;
   overflow: auto;
 }
-.panel .actions button {
-  height: 48px;
-}
 .panel .primary {
   height: 44px;
 }
 .hint {
+  max-width: 300px;
   margin: 8px 0;
   font-size: 16px;
+  line-height: 1.4;
+  text-align: center;
 }
 .composer {
   width: 100%;
@@ -578,33 +564,6 @@ button {
   font-size: 24px;
   resize: none;
 }
-.readout {
-  width: 100%;
-  max-width: 640px;
-  background: var(--board);
-  border-radius: 8px;
-  padding: 10px 14px;
-  font:
-    24px/1.2 "Caveat Brush",
-    cursive;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.readout button {
-  display: block;
-  width: 100%;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  white-space: inherit;
-  overflow-wrap: inherit;
-}
-.readout .title {
-  text-decoration: underline;
-}
 @media (min-aspect-ratio: 5/4) {
   .compact.app {
     flex-direction: row;
@@ -617,13 +576,6 @@ button {
     flex: 0 0 236px;
     padding: 12px 12px 12px 4px;
     justify-content: center;
-  }
-  .compact .panel .actions {
-    flex-direction: column;
-    width: 100%;
-  }
-  .compact .panel .actions button {
-    height: 42px;
   }
 }
 
@@ -826,6 +778,14 @@ a.primary,
 }
 .door p {
   margin: 0;
+}
+.pages {
+  display: flex;
+  gap: 18px;
+  font-size: 14px;
+}
+.pages a {
+  color: inherit;
 }
 .door form {
   display: flex;

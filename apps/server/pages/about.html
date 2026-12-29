@@ -1,0 +1,17 @@
+{{define "title"}}whiteb: a shared whiteboard that works like the real one{{end}}
+{{define "body"}}
+<h1>whiteb</h1>
+<p>whiteb is an online whiteboard for teams that behaves like the real one on your wall. It has a fixed size, it doesn't scroll, and when it's full you erase something.</p>
+<a class="button" href="/">Open your board</a>
+<h2>What you can do</h2>
+<ul>
+  <li>Click or tap a space and write there in marker handwriting.</li>
+  <li>Divide the board into rows and columns, and give them titles.</li>
+  <li>Share the board with your team, to write or only to view. Everyone sees changes as they happen.</li>
+</ul>
+<h2>Why it asks for your Google account</h2>
+<p>You sign in with Google so that your board is yours and only the people you choose can open it. whiteb receives your name and email address. Your email address is how teammates add you to their boards, and your name shows them who is writing. whiteb can't see your Gmail, contacts, files or anything else in your Google account.</p>
+<p>The <a href="/privacy">privacy policy</a> has the details.</p>
+<h2>Who runs it</h2>
+<p>{{.Operator}}. Questions: <a href="mailto:{{.Contact}}">{{.Contact}}</a>.</p>
+{{end}}

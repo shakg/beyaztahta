@@ -26,6 +26,7 @@ type Config struct {
 	GoogleID, GoogleSecret          string
 	GoogleAuthURL, GoogleTokenURL   string
 	DevLogin                        bool
+	Operator, Contact               string // shown on the public pages
 }
 
 func env(key, fallback string) string {
@@ -46,6 +47,8 @@ func loadConfig() (Config, error) {
 		GoogleAuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
 		GoogleTokenURL: "https://oauth2.googleapis.com/token",
 		DevLogin:       os.Getenv("DEV_LOGIN") == "true",
+		Operator:       strings.TrimSpace(os.Getenv("OPERATOR_NAME")),
+		Contact:        strings.TrimSpace(os.Getenv("CONTACT_EMAIL")),
 	}
 	u, err := url.Parse(c.PublicURL)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
@@ -53,6 +56,9 @@ func loadConfig() (Config, error) {
 	}
 	if (c.GoogleID == "") != (c.GoogleSecret == "") {
 		return c, errors.New("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither")
+	}
+	if (c.Operator == "") != (c.Contact == "") {
+		return c, errors.New("set both OPERATOR_NAME and CONTACT_EMAIL, or neither")
 	}
 	if c.DevLogin {
 		if ip := net.ParseIP(u.Hostname()); u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
@@ -82,6 +88,11 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/boards/{id}/members/{email}", s.withBoard(true, s.deleteMember))
 	mux.HandleFunc("GET /api/boards/{id}/live", s.live)
 	mux.HandleFunc("/api/", http.NotFound)
+	if s.cfg.Operator != "" {
+		for _, name := range []string{"about", "privacy", "terms"} {
+			mux.HandleFunc("GET /"+name, s.page(name))
+		}
+	}
 	mux.HandleFunc("/", s.static)
 
 	csrf := http.NewCrossOriginProtection()
@@ -102,7 +113,7 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"user": nil, "google": s.cfg.GoogleID != "", "dev": s.cfg.DevLogin}
+	out := map[string]any{"user": nil, "google": s.cfg.GoogleID != "", "dev": s.cfg.DevLogin, "pages": s.cfg.Operator != ""}
 	u, err := s.user(r)
 	if err != nil && !errors.Is(err, errNotFound) {
 		serverError(w, err)
@@ -283,6 +294,14 @@ func main() {
 		log.Fatalf("open database: %v", err)
 	}
 	defer store.db.Close()
+	if len(os.Args) == 3 && os.Args[1] == "delete-user" {
+		email := strings.ToLower(os.Args[2])
+		if err := store.deleteUser(email); err != nil {
+			log.Fatalf("delete %s: %v", email, err)
+		}
+		log.Printf("deleted %s, their board and their place on other boards", email)
+		return
+	}
 	if cfg.GoogleID == "" && !cfg.DevLogin {
 		log.Print("nobody can sign in yet: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or DEV_LOGIN=true")
 	}

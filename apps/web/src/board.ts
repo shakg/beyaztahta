@@ -46,7 +46,8 @@ export interface Doc {
 }
 
 export interface Placed {
-  cells: { cell: Cell; rect: Rect }[];
+  /** beside: the direction of the line that made the cell. The whole board has none. */
+  cells: { cell: Cell; rect: Rect; beside?: Dir }[];
   lines: { line: Line; rect: Rect }[];
 }
 
@@ -55,18 +56,18 @@ export const isEmpty = (c: Cell) => !c.title && !c.text;
 /** Works out where every cell and line sits on the board. */
 export function place(root: Node): Placed {
   const out: Placed = { cells: [], lines: [] };
-  const walk = (n: Node, r: Rect) => {
+  const walk = (n: Node, r: Rect, beside?: Dir) => {
     if (!n.dir) {
-      out.cells.push({ cell: n, rect: r });
+      out.cells.push({ cell: n, rect: r, beside });
       return;
     }
     out.lines.push({ line: n, rect: r });
     if (n.dir === "v") {
-      walk(n.a, { ...r, w: n.pos - r.x });
-      walk(n.b, { ...r, x: n.pos, w: r.x + r.w - n.pos });
+      walk(n.a, { ...r, w: n.pos - r.x }, "v");
+      walk(n.b, { ...r, x: n.pos, w: r.x + r.w - n.pos }, "v");
     } else {
-      walk(n.a, { ...r, h: n.pos - r.y });
-      walk(n.b, { ...r, y: n.pos, h: r.y + r.h - n.pos });
+      walk(n.a, { ...r, h: n.pos - r.y }, "h");
+      walk(n.b, { ...r, y: n.pos, h: r.y + r.h - n.pos }, "h");
     }
   };
   walk(root, { x: 0, y: 0, w: W, h: H });

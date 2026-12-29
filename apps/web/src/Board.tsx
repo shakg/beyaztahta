@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   H,
   MAX_TEXT,
@@ -17,21 +17,25 @@ import {
   type Dir,
   type Field,
   type Line,
+  type Placed,
   type Rect,
 } from "./board";
 import { layout } from "./fit";
 import { Frame } from "./Frame";
-import { AddIcon, CloseIcon, EraseIcon, LineIcon, TitleIcon, WriteIcon } from "./icons";
+import { DeleteIcon, EraseIcon, LineIcon, TitleIcon } from "./icons";
 import { InkFilter, Writing, stroke, swipe } from "./Ink";
 import { useLive } from "./live";
 import { Settings } from "./Settings";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
 import type { Session, User } from "./api";
+import type { HTMLAttributes, ReactNode } from "react";
 
 // "Row" draws a line from top to bottom, as the board was specified.
 // Swap the two values to give the names their spreadsheet meaning.
 const LINE_FOR: Record<"row" | "column", Dir> = { row: "v", column: "h" };
+
+const nameFor = (dir: Dir) => (LINE_FOR.row === dir ? "row" : "column");
 
 const FULL = "This space is full. Erase something first.";
 
@@ -40,6 +44,12 @@ interface Editing {
   field: Field;
   text: string;
   color: Color;
+}
+/** An open menu: what it is for, and where on the screen it was asked for. */
+interface MenuAt {
+  id: string;
+  x: number;
+  y: number;
 }
 interface Notice {
   text: string;
@@ -50,13 +60,12 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const compact = useCompact();
   const area = useVisibleArea();
   const [color, setColor] = useState<Color>("black");
-  const [active, setActive] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [menu, setMenu] = useState<MenuAt>();
   const [ghost, setGhost] = useState<Dir>();
   const [editing, setEditing] = useState<Editing>();
   const [drag, setDrag] = useState<{ id: string; pos: number }>();
   const [notice, setNotice] = useState<Notice>();
-  const [dialog, setDialog] = useState<"settings" | "wipe">();
+  const [dialog, setDialog] = useState<"settings" | "wipe" | { remove: "line" | "row" | "column"; id: string }>();
 
   const now = useRef(editing);
   now.current = editing;
@@ -103,14 +112,20 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   }, [doc, drag, editing]);
 
   const cellAt = (id: string) => view?.cells.find((c) => c.cell.id === id);
-  const selected = cellAt(active);
-  const selectedLine = view?.lines.find((l) => l.line.id === active);
+  const menuCell = menu && cellAt(menu.id);
+  const menuLine = menu && view?.lines.find((l) => l.line.id === menu.id);
 
-  const pick = useCallback((id: string) => {
-    setActive(id);
-    setAdding(false);
+  const closeMenu = () => {
+    setMenu(undefined);
     setGhost(undefined);
-  }, []);
+  };
+
+  const openMenu = (id: string, x: number, y: number) => {
+    if (!canWrite) return;
+    finish();
+    setGhost(undefined);
+    setMenu({ id, x, y });
+  };
 
   const flush = () => {
     clearTimeout(unsent.current);
@@ -129,7 +144,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const write = (cell: Cell, field: Field) => {
     if (!canWrite) return;
     finish();
-    pick(cell.id);
+    closeMenu();
     const ink = cell[field];
     const next = { id: cell.id, field, text: ink?.text ?? "", color: ink?.color ?? color };
     setColor(next.color);
@@ -175,14 +190,11 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
       setNotice({ text: "What’s written here wouldn’t fit in half the space. Erase something first." });
       return;
     }
-    pick("");
     send({ t: "split", id: cell.id, dir, color });
   };
 
-  const eraseLine = (id: string) => {
-    pick("");
-    send({ t: "eraseLine", id });
-  };
+  const askErase = (id: string) => setDialog({ remove: "line", id });
+  const ask = typeof dialog === "object" ? dialog : undefined;
 
   /** Where a dragged line may go: snapped, in range, and without squeezing text out. */
   const settle = (line: Line, rect: Rect, wanted: number, free = false): number => {
@@ -194,25 +206,44 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     return squeezed ? line.pos : pos;
   };
 
-  const actions = (cell: Cell, rect: Rect) => (
-    <Actions
-      cell={cell}
-      adding={adding}
-      onWrite={() => write(cell, "text")}
-      onTitle={() => write(cell, "title")}
-      onAdd={() => setAdding(true)}
-      onBack={() => {
-        setAdding(false);
-        setGhost(undefined);
-      }}
-      onSplit={(d) => split(cell, rect, d)}
-      onPreview={setGhost}
-      onErase={() => {
-        pick("");
-        send({ t: "eraseCell", id: cell.id });
-      }}
-    />
-  );
+  const items = ({ cell, rect, beside }: Placed["cells"][number]): Item[] => {
+    const line = (name: "row" | "column"): Item => {
+      const dir = LINE_FOR[name];
+      return {
+        icon: <LineIcon dir={dir} />,
+        label: `Add ${name}`,
+        run: () => split(cell, rect, dir),
+        onHover: (on) => setGhost(on ? dir : undefined),
+      };
+    };
+    const list = [
+      line("row"),
+      line("column"),
+      { icon: <TitleIcon />, label: cell.title ? "Edit title" : "Add title", run: () => write(cell, "title") },
+    ];
+    if (!isEmpty(cell)) {
+      list.push({
+        icon: <EraseIcon />,
+        label: "Erase writing",
+        run: () => send({ t: "eraseCell", id: cell.id }),
+      });
+    }
+    if (beside) {
+      const name = nameFor(beside);
+      list.push({
+        icon: <DeleteIcon />,
+        label: `Delete ${name}`,
+        run: () => setDialog({ remove: name, id: cell.id }),
+      });
+    }
+    return list;
+  };
+
+  /** A click writes: in the title if it landed there, otherwise in the text. */
+  const clickCell = (cell: Cell, rect: Rect, y: number) => {
+    const onTitle = cell.title && y < layout(cell, rect).text.y;
+    write(cell, onTitle ? "title" : "text");
+  };
 
   const editor = (className: string, block?: { size: number }) =>
     editing && (
@@ -225,6 +256,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         label={editing.field === "title" ? "Title" : "Writing on the board"}
         singleLine={editing.field === "title"}
         onType={type}
+        onMenu={(x, y) => openMenu(editing.id, x, y)}
         onDone={(e) => {
           const cell = cellAt(editing.id)?.cell;
           if (e === "enter" && cell) write(cell, "text");
@@ -257,13 +289,13 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             }
           />
         ))}
-        {ghost && selected && (
+        {ghost && menuCell && (
           <path
             className={`ghost ${color}`}
             d={
               ghost === "v"
-                ? stroke("ghost", "v", selected.rect.x + selected.rect.w / 2, selected.rect.y + 7, selected.rect.h - 14)
-                : stroke("ghost", "h", selected.rect.x + 7, selected.rect.y + selected.rect.h / 2, selected.rect.w - 14)
+                ? stroke("ghost", "v", menuCell.rect.x + menuCell.rect.w / 2, menuCell.rect.y + 7, menuCell.rect.h - 14)
+                : stroke("ghost", "h", menuCell.rect.x + 7, menuCell.rect.y + menuCell.rect.h / 2, menuCell.rect.w - 14)
             }
           />
         )}
@@ -297,40 +329,31 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
 
   const overlay = (scale: number) => (
     <>
-      {view?.cells.map(({ cell, rect }) => {
+      {view?.cells.map((spot) => {
+        const { cell, rect } = spot;
         const writer = people.find((x) => x.writing === cell.id && x.conn !== me?.conn);
         const busy = editing?.id === cell.id;
-        const on = active === cell.id && canWrite && !busy && !drag;
         return (
-          <div
+          <Pressable
             key={cell.id}
-            className={`cell${on && compact ? " picked" : ""}${busy ? " busy" : ""}`}
+            className={`cell${menu?.id === cell.id ? " picked" : ""}${busy ? " busy" : ""}${canWrite ? " open" : ""}`}
             style={{ left: rect.x * scale, top: rect.y * scale, width: rect.w * scale, height: rect.h * scale }}
             role="group"
             aria-label={cell.title?.text ?? cell.text?.text.slice(0, 80) ?? "Empty space"}
+            aria-description={canWrite ? "Enter writes here. Right-click for more." : undefined}
             tabIndex={canWrite ? 0 : -1}
-            onPointerEnter={(e) => e.pointerType === "mouse" && !compact && active !== cell.id && pick(cell.id)}
-            onPointerLeave={(e) => e.pointerType === "mouse" && !compact && pick("")}
-            onFocus={() => active !== cell.id && !editing && pick(cell.id)}
-            onClick={(e) => {
-              if (e.target !== e.currentTarget) return;
-              if (compact) {
-                finish();
-                pick(cell.id);
-              } else if (!isEmpty(cell)) {
-                const y = (e.clientY - e.currentTarget.getBoundingClientRect().top) / scale + rect.y;
-                const onTitle = cell.title && y < layout(cell, rect).text.y;
-                write(cell, onTitle ? "title" : "text");
+            onMouseDown={(e) => busy && e.preventDefault()}
+            onPress={(_, y, box) => !busy && clickCell(cell, rect, (y - box.top) / scale + rect.y)}
+            onMenu={(x, y) => openMenu(cell.id, x, y)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.target === e.currentTarget) {
+                e.preventDefault(); // or the Enter lands in the editor
+                write(cell, "text");
               }
             }}
-            onDoubleClick={() => !compact && isEmpty(cell) && write(cell, "text")}
           >
-            {writer ? (
-              <span className="writer">{writer.name} is writing</span>
-            ) : (
-              on && !compact && <div className={`controls${isEmpty(cell) ? "" : " low"}`}>{actions(cell, rect)}</div>
-            )}
-          </div>
+            {writer && <span className="writer">{writer.name} is writing</span>}
+          </Pressable>
         );
       })}
       {canWrite &&
@@ -341,13 +364,13 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             line={line}
             rect={rect}
             scale={scale}
-            picked={active === line.id}
+            picked={menu?.id === line.id}
             compact={compact}
             settle={(pos, free) => settle(line, rect, pos, free)}
             onDrag={(pos) => setDrag(pos === undefined ? undefined : { id: line.id, pos })}
             onMove={(pos) => send({ t: "move", id: line.id, pos })}
-            onPick={() => pick(line.id)}
-            onErase={() => eraseLine(line.id)}
+            onMenu={(x, y) => openMenu(line.id, x, y)}
+            onErase={() => askErase(line.id)}
           />
         ))}
     </>
@@ -362,6 +385,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         tray={
           <Tray
             canWrite={canWrite}
+            hint={!compact && view?.lines.length === 0 && !editing && !notice}
             color={color}
             people={people}
             self={me?.conn}
@@ -387,34 +411,23 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
                 Done
               </button>
             </>
-          ) : selected ? (
-            <>
-              {actions(selected.cell, selected.rect)}
-              {!isEmpty(selected.cell) && (
-                <div className="readout">
-                  {selected.cell.title && (
-                    <button className={`title ${selected.cell.title.color}`} onClick={() => write(selected.cell, "title")}>
-                      {selected.cell.title.text}
-                    </button>
-                  )}
-                  {selected.cell.text && (
-                    <button className={selected.cell.text.color} onClick={() => write(selected.cell, "text")}>
-                      {selected.cell.text.text}
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
-          ) : selectedLine ? (
-            <div className="actions">
-              <button onClick={() => eraseLine(selectedLine.line.id)}>
-                <EraseIcon /> Erase line
-              </button>
-            </div>
           ) : (
-            <p className="hint">Tap the board where you want to write.</p>
+            <p className="hint">Tap a space to write. Press and hold it to add a row or column.</p>
           )}
         </section>
+      )}
+
+      {menu && (menuCell || menuLine) && (
+        <Menu
+          x={menu.x}
+          y={menu.y - area.top}
+          items={
+            menuCell
+              ? items(menuCell)
+              : [{ icon: <EraseIcon />, label: "Erase line", run: () => askErase(menu.id) }]
+          }
+          onClose={closeMenu}
+        />
       )}
 
       {!ready && doc && <div className="notice">Reconnecting…</div>}
@@ -453,7 +466,6 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             <button
               className="primary"
               onClick={() => {
-                pick("");
                 send({ t: "wipe" });
                 setDialog(undefined);
               }}
@@ -463,66 +475,147 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
           </div>
         </Dialog>
       )}
+      {ask && (
+        <Dialog label={`Delete ${ask.remove}`} onClose={() => setDialog(undefined)}>
+          <h2>{ask.remove === "line" ? "Erase this line?" : `Delete this ${ask.remove}?`}</h2>
+          <p>
+            {ask.remove === "line"
+              ? "The spaces on both sides become one. What’s written in them stays."
+              : "Everything written in it goes too, and the space next to it takes its place."}
+          </p>
+          <div className="buttons">
+            <button onClick={() => setDialog(undefined)}>Keep it</button>
+            <button
+              className="primary"
+              onClick={() => {
+                send({ t: ask.remove === "line" ? "eraseLine" : "deleteCell", id: ask.id });
+                setDialog(undefined);
+              }}
+            >
+              {ask.remove === "line" ? "Erase line" : `Delete ${ask.remove}`}
+            </button>
+          </div>
+        </Dialog>
+      )}
     </main>
   );
 }
 
-function Actions(p: {
-  cell: Cell;
-  adding: boolean;
-  onWrite(): void;
-  onTitle(): void;
-  onAdd(): void;
-  onBack(): void;
-  onSplit(d: Dir): void;
-  onPreview(d?: Dir): void;
-  onErase(): void;
-}) {
-  if (!p.adding) {
-    return (
-      <div className="actions">
-        <button onClick={p.onWrite}>
-          <WriteIcon /> Write
-        </button>
-        <button onClick={p.onAdd}>
-          <AddIcon /> Add
-        </button>
-        {!isEmpty(p.cell) && (
-          <button onClick={p.onErase}>
-            <EraseIcon /> Erase
-          </button>
-        )}
-      </div>
-    );
-  }
-  const line = (name: "row" | "column", label: string) => {
-    const dir = LINE_FOR[name];
-    return (
-      <button
-        title={dir === "v" ? "Draws a line from top to bottom" : "Draws a line from left to right"}
-        onPointerEnter={() => p.onPreview(dir)}
-        onPointerLeave={() => p.onPreview(undefined)}
-        onFocus={() => p.onPreview(dir)}
-        onBlur={() => p.onPreview(undefined)}
-        onClick={() => p.onSplit(dir)}
-      >
-        <LineIcon dir={dir} /> {label}
-      </button>
-    );
-  };
+interface Item {
+  icon: ReactNode;
+  label: string;
+  run(): void;
+  onHover?(on: boolean): void;
+}
+
+function Menu(p: { x: number; y: number; items: Item[]; onClose(): void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState({ left: p.x, top: p.y });
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const room = el.parentElement!.parentElement!;
+    setAt({
+      left: Math.max(8, Math.min(p.x + 2, room.clientWidth - el.offsetWidth - 8)),
+      top: Math.max(8, Math.min(p.y + 2, room.clientHeight - el.offsetHeight - 8)),
+    });
+    el.focus({ preventScroll: true });
+  }, [p.x, p.y]);
   return (
-    <div className="actions">
-      {line("row", "Row")}
-      {line("column", "Column")}
-      {!p.cell.title && (
-        <button onClick={p.onTitle}>
-          <TitleIcon /> Title
-        </button>
-      )}
-      <button className="back" aria-label="Back" title="Back" onClick={p.onBack}>
-        <CloseIcon />
-      </button>
+    <div
+      className="backdrop"
+      onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div
+        ref={ref}
+        className="menu"
+        role="menu"
+        tabIndex={-1}
+        style={at}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" || e.key === "Tab") {
+            e.preventDefault();
+            p.onClose();
+          }
+          const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+          if (!step) return;
+          e.preventDefault();
+          const all = [...e.currentTarget.querySelectorAll("button")];
+          const now = all.indexOf(document.activeElement as HTMLButtonElement);
+          all[now < 0 ? (step > 0 ? 0 : all.length - 1) : (now + step + all.length) % all.length].focus();
+        }}
+      >
+        {p.items.map((i) => (
+          <button
+            key={i.label}
+            role="menuitem"
+            onPointerEnter={() => i.onHover?.(true)}
+            onPointerLeave={() => i.onHover?.(false)}
+            onFocus={() => i.onHover?.(true)}
+            onBlur={() => i.onHover?.(false)}
+            onClick={() => {
+              p.onClose();
+              i.run();
+            }}
+          >
+            {i.icon} {i.label}
+          </button>
+        ))}
+      </div>
     </div>
+  );
+}
+
+const HOLD = 450; // ms a finger stays down before the menu opens
+
+interface PressProps extends HTMLAttributes<HTMLDivElement> {
+  onPress(x: number, y: number, box: DOMRect): void;
+  onMenu(x: number, y: number): void;
+}
+
+/** Click or tap to press. Right-click, or hold a finger still, for the menu. */
+function Pressable({ onPress, onMenu, ...rest }: PressProps) {
+  const hold = useRef<{ timer: number; x: number; y: number }>(undefined);
+  const held = useRef(false);
+  const stop = () => {
+    clearTimeout(hold.current?.timer);
+    hold.current = undefined;
+  };
+  useEffect(() => stop, []);
+  return (
+    <div
+      {...rest}
+      onPointerDown={(e) => {
+        stop();
+        held.current = false;
+        if (e.pointerType === "mouse" || !e.isPrimary) return;
+        const { clientX: x, clientY: y } = e;
+        const timer = window.setTimeout(() => {
+          held.current = true;
+          onMenu(x, y);
+        }, HOLD);
+        hold.current = { timer, x, y };
+      }}
+      onPointerMove={(e) => {
+        const h = hold.current;
+        if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) stop();
+      }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onPointerLeave={stop}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        // Android sends this for a long press too. Our own timer may have been first.
+        if (held.current) return;
+        held.current = hold.current !== undefined;
+        stop();
+        onMenu(e.clientX, e.clientY);
+      }}
+      onClick={(e) => {
+        if (held.current) held.current = false;
+        else onPress(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+      }}
+    />
   );
 }
 
@@ -534,6 +627,7 @@ function Editor(p: {
   label: string;
   singleLine: boolean;
   onType(text: string): boolean;
+  onMenu(x: number, y: number): void;
   onDone(how: "enter" | "leave"): void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -573,6 +667,11 @@ function Editor(p: {
         }
       }}
       onBlur={() => p.onDone("leave")}
+      onContextMenu={(e) => {
+        if (p.className === "composer") return;
+        e.preventDefault();
+        p.onMenu(e.clientX, e.clientY);
+      }}
     />
   );
 }
@@ -586,12 +685,14 @@ function LineHandle(p: {
   settle(pos: number, free?: boolean): number;
   onDrag(pos?: number): void;
   onMove(pos: number): void;
-  onPick(): void;
+  onMenu(x: number, y: number): void;
   onErase(): void;
 }) {
   const { line, rect, scale } = p;
   const v = line.dir === "v";
   const from = useRef<{ at: number; pos: number; moved: boolean }>(undefined);
+  const hold = useRef(0);
+  useEffect(() => () => clearTimeout(hold.current), []);
   const grip = p.compact ? 28 : 16;
   const style = v
     ? { left: line.pos * scale - grip / 2, top: rect.y * scale, width: grip, height: rect.h * scale }
@@ -611,6 +712,12 @@ function LineHandle(p: {
         if (e.target !== e.currentTarget || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         from.current = { at: v ? e.clientX : e.clientY, pos: line.pos, moved: false };
+        if (e.pointerType === "mouse") return;
+        const { clientX: x, clientY: y } = e;
+        hold.current = window.setTimeout(() => {
+          from.current = undefined;
+          p.onMenu(x, y);
+        }, HOLD);
       }}
       onPointerMove={(e) => {
         const f = from.current;
@@ -618,17 +725,26 @@ function LineHandle(p: {
         const by = (v ? e.clientX : e.clientY) - f.at;
         if (!f.moved && Math.abs(by) < 4) return;
         f.moved = true;
+        clearTimeout(hold.current);
         p.onDrag(p.settle(f.pos + by / scale));
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        clearTimeout(hold.current);
         const f = from.current;
         from.current = undefined;
         if (!f) return;
         if (f.moved) p.onMove(line.pos);
-        else p.onPick();
+        else p.onMenu(e.clientX, e.clientY);
         p.onDrag(undefined);
       }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        clearTimeout(hold.current);
+        from.current = undefined;
+        p.onMenu(e.clientX, e.clientY);
+      }}
       onPointerCancel={() => {
+        clearTimeout(hold.current);
         from.current = undefined;
         p.onDrag(undefined);
       }}
@@ -641,17 +757,11 @@ function LineHandle(p: {
           p.onErase();
         }
       }}
-    >
-      {!p.compact && (
-        <button className="eraseline" tabIndex={-1} onClick={p.onErase}>
-          <EraseIcon /> Erase line
-        </button>
-      )}
-    </div>
+    />
   );
 }
 
-export function Dialog(p: { label: string; onClose(): void; children: React.ReactNode }) {
+export function Dialog(p: { label: string; onClose(): void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current!.showModal(), []);
   return (

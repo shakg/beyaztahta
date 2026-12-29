@@ -20,6 +20,8 @@ export interface Session {
   boards?: BoardInfo[];
   google: boolean;
   dev: boolean;
+  /** Whether /about, /privacy and /terms exist. */
+  pages: boolean;
 }
 
 export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
