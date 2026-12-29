@@ -137,6 +137,25 @@ func (h *Hub) close() {
 	h.savers.Wait()
 }
 
+// current returns the board as JSON, with changes that aren't saved yet.
+func (h *Hub) current(boardID string) ([]byte, error) {
+	h.mu.Lock()
+	r := h.rooms[boardID]
+	h.mu.Unlock()
+	if r != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.doc != nil {
+			return json.Marshal(r.doc)
+		}
+	}
+	doc, err := h.store.loadDoc(boardID)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(doc)
+}
+
 // changed has the room saved in the background. Changes made while a save is
 // running go together in the next one. Call it with the room locked.
 func (h *Hub) changed(r *Room) {

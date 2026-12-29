@@ -530,6 +530,51 @@ func TestCompressedFiles(t *testing.T) {
 	}
 }
 
+func TestPageCarriesTheBoard(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("<body>"+appRoot+"</body>"), 0o644))
+	e := start(t, func(c *Config) { c.WebDir = dir })
+	type page struct {
+		Session struct{ User *User }
+		Board   *struct {
+			ID, Role string
+			Doc      Doc
+		}
+	}
+	read := func(p person, path string) (raw string, out page) {
+		res, err := p.http.Get(e.url + path)
+		must(t, err)
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		_, rest, _ := strings.Cut(string(body), `id="start">`)
+		data, _, _ := strings.Cut(rest, "</script>")
+		must(t, json.Unmarshal([]byte(data), &out))
+		return string(body), out
+	}
+
+	ana, bo := e.person(t), e.person(t)
+	if _, p := read(ana, "/"); p.Session.User != nil || p.Board != nil {
+		t.Fatalf("signed out, but got %+v", p)
+	}
+	board := ana.signIn("ana@example.com")
+	bo.signIn("bo@example.com")
+	a := ana.open(board)
+	a.send(Op{T: "write", ID: a.next("state").Doc.Root.ID, Field: "text", Text: "</script><b>secret", Color: "red"})
+	a.next("state")
+	for _, path := range []string{"/", "/b/" + board} {
+		raw, p := read(ana, path)
+		if p.Board == nil || p.Board.ID != board || p.Board.Role != roleOwner || p.Board.Doc.Root.Text.Text != "</script><b>secret" {
+			t.Fatalf("%s: got %+v", path, p.Board)
+		}
+		if strings.Contains(raw, "<b>") {
+			t.Fatal("writing on the board got into the page as HTML")
+		}
+	}
+	if raw, p := read(bo, "/b/"+board); p.Board != nil || strings.Contains(raw, "secret") {
+		t.Fatal("the page showed a board to someone without access")
+	}
+}
+
 func TestPublicPages(t *testing.T) {
 	e := start(t, func(c *Config) { c.Operator, c.Contact = "Ana <b>", "hi@example.com" })
 	for _, path := range []string{"/about", "/privacy", "/terms"} {

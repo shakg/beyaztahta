@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { replace, reuse, withInk, type Color, type Dir, type Doc, type Field, type Ink, type Side } from "./board";
+import { firstBoard } from "./start";
 
 export type Role = "owner" | "editor" | "viewer";
 
@@ -48,12 +49,15 @@ const write = (d: Doc, id: string, field: Field, ink?: Ink): Doc => ({
 
 /** Keeps one board in step with the server, reconnecting whenever the line drops. */
 export function useLive(boardId: string, handlers: Handlers) {
-  const [doc, setDoc] = useState<Doc>();
-  const [me, setMe] = useState<{ conn: string; role: Role; name: string }>();
+  const [doc, setDoc] = useState(() => firstBoard(boardId)?.doc);
+  const [me, setMe] = useState<{ conn: string; role: Role; name: string } | undefined>(() => {
+    const b = firstBoard(boardId);
+    return b && { conn: "", role: b.role, name: b.name };
+  });
   const [people, setPeople] = useState<Person[]>([]);
-  const [status, setStatus] = useState<"connecting" | "open" | "denied">("connecting");
+  const [status, setStatus] = useState<"opening" | "open" | "connecting" | "denied">("opening");
   const socket = useRef<WebSocket>(undefined);
-  const saved = useRef<Doc>(undefined);
+  const saved = useRef(doc);
   const on = useRef(handlers);
   on.current = handlers;
 
