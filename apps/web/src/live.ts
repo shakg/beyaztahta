@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { replace, reuse, withInk, type Color, type Dir, type Doc, type Field, type Ink, type Side, type Style } from "./board";
+import { replace, reuse, withInk, type Color, type Dir, type Doc, type Field, type Ink, type Mark, type Side, type Style } from "./board";
 import { within, type Item, type Look } from "./items";
 import { firstBoard } from "./start";
 
@@ -14,7 +14,7 @@ export interface Person {
 export type Op =
   | { t: "focus"; id: string }
   | { t: "split"; id: string; dir: Dir; color: Color }
-  | { t: "write"; id: string; field: Field; text: string; color: Color }
+  | { t: "write"; id: string; field: Field; text: string; color: Color; marks?: Mark[] }
   | { t: "style"; id: string; style: Style } // no id: every space
   | { t: "move"; id: string; pos: number }
   | { t: "place"; id: string; to: string; side: Side }
@@ -165,7 +165,7 @@ export function useLive(boardId: string, handlers: Handlers) {
     socket.current.send(JSON.stringify(op));
     if (op.t === "write") {
       // Show our own ink without waiting for the round trip.
-      setDoc((d) => d && write(d, op.id, op.field, { text: op.text, color: op.color }));
+      setDoc((d) => d && write(d, op.id, op.field, { text: op.text, color: op.color, marks: op.marks }));
     } else if (op.t === "stick") {
       const { t, ...item } = op;
       setDoc((d) => d && { ...d, items: [...(d.items ?? []), item as Item] });

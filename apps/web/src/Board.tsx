@@ -21,6 +21,7 @@ import {
   type Field,
   type Ink,
   type Line,
+  type Mark,
   type Placed,
   type Rect,
   type Side,
@@ -32,6 +33,7 @@ import { DeleteIcon, EraseIcon, GripIcon, LineIcon, MinusIcon, PencilIcon, PlusI
 import { InkFilter } from "./Ink";
 import { MAX_ITEMS, MAX_NOTE, NOTE, fitSize, itemRect, nameOf, newId, sizeOf, step, within, type Item as Thing, type Look } from "./items";
 import { useLive, type Op } from "./live";
+import { BIT, bitsAt, retype, toggle, type Kind } from "./marks";
 import { Corner, Sheet, Stamp, useEscape } from "./Sticky";
 import { Stroke, Surface } from "./Surface";
 import { TextLook } from "./TextLook";
@@ -66,6 +68,7 @@ interface Editing {
   field: Field;
   text: string;
   color: Color;
+  marks?: Mark[];
   /** Where on the screen it was clicked, to put the caret there. */
   at?: { x: number; y: number };
 }
@@ -88,7 +91,7 @@ interface SheetAt {
   y: number;
   spot?: { x: number; y: number };
 }
-const asOp = ({ id, field, text, color }: Editing): Op => ({ t: "write", id, field, text, color });
+const asOp = ({ id, field, text, color, marks }: Editing): Op => ({ t: "write", id, field, text, color, marks });
 
 interface Notice {
   text: string;
@@ -105,6 +108,9 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const [ghost, setGhost] = useState<Dir>();
   const [editing, setEditing] = useState<Editing>();
   const [caret, setCaret] = useState(0);
+  const [picked, setPicked] = useState({ from: 0, to: 0 });
+  /** Bold, italic or struck through for what is typed next, if chosen with nothing selected. */
+  const [pen, setPen] = useState<number>();
   /** The space someone who can only view is reading up close, on a phone. */
   const [reading, setReading] = useState<string>();
   const [drag, setDrag] = useState<{ id: string; pos: number }>();
@@ -251,16 +257,39 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     finish();
     closeMenu();
     // On phones the board zooms in, so nothing stays where it was tapped.
-    const next = { id, field, text: ink?.text ?? "", color: ink?.color ?? color, at: compact ? undefined : at };
-    setCaret(next.text.length);
+    const text = ink?.text ?? "";
+    const next = { id, field, text, color: ink?.color ?? color, marks: ink?.marks, at: compact ? undefined : at };
+    onCaret(text.length, text.length, text.length);
     setColor(next.color);
     send({ t: "focus", id });
     now.current = next;
     setEditing(next);
   };
 
+  /** Follows the caret, and the selection it is the moving end of. */
+  const onCaret = (at: number, from: number, to: number) => {
+    setCaret(at);
+    setPicked((was) => (was.from === from && was.to === to ? was : { from, to }));
+    setPen(undefined);
+  };
+
+  /** Bold, italic or struck through: for the selection, or else for what is typed next. */
+  const mark = (kind: Kind) => {
+    const e = now.current;
+    const el = document.querySelector<HTMLTextAreaElement>(".inplace");
+    if (!e || !el) return;
+    const { selectionStart: from, selectionEnd: to } = el;
+    if (from === to) {
+      setPen((pen ?? bitsAt(e, from, to)) ^ BIT[kind]);
+      return;
+    }
+    now.current = { ...e, marks: toggle(e, from, to, kind) };
+    setEditing(now.current);
+    flush();
+  };
+
   /** Takes in what was typed, unless it no longer fits. Returns whether it did. */
-  const type = (text: string): boolean => {
+  const type = (text: string, caret: number): boolean => {
     const e = now.current;
     const spot = e && cellAt(e.id);
     const note = e && itemAt(e.id);
@@ -275,7 +304,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         return false;
       }
     }
-    const next = { ...e, text };
+    const next = { ...e, text, marks: retype(e, text, caret, pen) };
     now.current = next;
     setEditing(next);
     if (!unsent.current) unsent.current = window.setTimeout(flush, 120);
@@ -452,7 +481,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         label={editing.field === "title" ? "Title" : "Writing on the board"}
         singleLine={editing.field === "title"}
         onType={type}
-        onCaret={setCaret}
+        onCaret={onCaret}
+        onMark={mark}
         onMenu={(x, y) => openMenu(editing.id, x, y)}
         onDone={(e) => {
           if (now.current?.id !== editing.id) return; // a new post-it already took over
@@ -734,6 +764,9 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
                     onDone: finish,
                   }
                 : undefined
+            }
+            format={
+              editing && { on: pen ?? bitsAt(editing, picked.from, Math.min(picked.to, editing.text.length)), onToggle: mark }
             }
             self={me?.conn}
             onColor={takeMarker}
@@ -1143,6 +1176,13 @@ function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
   );
 }
 
+function shortcut(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }): Kind | undefined {
+  if (e.altKey || !(e.ctrlKey || e.metaKey)) return undefined;
+  const key = e.key.toLowerCase();
+  if (e.shiftKey) return key === "x" ? "s" : undefined;
+  return key === "b" ? "b" : key === "i" || key === "ı" ? "i" : undefined; // the I key on a Turkish keyboard gives ı
+}
+
 function Editor(p: {
   value: string;
   at?: { x: number; y: number };
@@ -1150,8 +1190,9 @@ function Editor(p: {
   size?: number;
   label: string;
   singleLine: boolean;
-  onType(text: string): boolean;
-  onCaret(pos: number): void;
+  onType(text: string, caret: number): boolean;
+  onCaret(at: number, from: number, to: number): void;
+  onMark(kind: Kind): void;
   onMenu(x: number, y: number): void;
   onDone(how: "enter" | "leave"): void;
 }) {
@@ -1178,17 +1219,24 @@ function Editor(p: {
       onSelect={(e) => {
         caret.current = e.currentTarget.selectionStart;
         // The end that moves: where a selection is being pulled to.
-        p.onCaret(e.currentTarget.selectionDirection === "backward" ? caret.current : e.currentTarget.selectionEnd);
+        const { selectionStart: from, selectionEnd: to, selectionDirection } = e.currentTarget;
+        p.onCaret(selectionDirection === "backward" ? from : to, from, to);
       }}
       onChange={(e) => {
         const el = e.currentTarget;
         const back = caret.current;
         const text = p.singleLine ? el.value.replace(/\n/g, " ") : el.value;
-        if (p.onType(text)) p.onCaret(el.selectionEnd);
+        if (p.onType(text, el.selectionEnd)) p.onCaret(el.selectionEnd, el.selectionEnd, el.selectionEnd);
         else requestAnimationFrame(() => el.setSelectionRange(back, back));
       }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
+        const kind = shortcut(e);
+        if (kind) {
+          e.preventDefault();
+          p.onMark(kind);
+          return;
+        }
         const enter = e.key === "Enter";
         if (e.key === "Escape" || (enter && (e.ctrlKey || e.metaKey))) {
           e.preventDefault();
@@ -1200,6 +1248,8 @@ function Editor(p: {
       }}
       onBlur={() => p.onDone("leave")}
       onContextMenu={(e) => {
+        // Holding a finger on the text selects a word, to make it bold for example.
+        if ((e.nativeEvent as PointerEvent).pointerType === "touch") return;
         e.preventDefault();
         p.onMenu(e.clientX, e.clientY);
       }}

@@ -71,8 +71,8 @@ func importedInk(in *Ink, limit int) (*Ink, error) {
 	if in == nil || strings.TrimSpace(in.Text) == "" {
 		return nil, nil
 	}
-	if !validColor(in.Color) || !utf8.ValidString(in.Text) || utf8.RuneCountInString(in.Text) > limit {
+	if !validColor(in.Color) || !utf8.ValidString(in.Text) || utf8.RuneCountInString(in.Text) > limit || !validMarks(in.Text, in.Marks) {
 		return nil, errBadFile
 	}
-	return &Ink{Text: in.Text, Color: in.Color}, nil
+	return &Ink{Text: in.Text, Color: in.Color, Marks: in.Marks}, nil
 }

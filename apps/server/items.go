@@ -155,7 +155,7 @@ func (d *Doc) peel(id string) error {
 	return nil
 }
 
-func (i *Item) write(field, text, color string) error {
+func (i *Item) write(field, text, color string, marks []Mark) error {
 	if i.Kind != kindNote || field != "text" {
 		return errBadOp
 	}
@@ -164,7 +164,7 @@ func (i *Item) write(field, text, color string) error {
 	}
 	i.Text = nil
 	if strings.TrimSpace(text) != "" {
-		i.Text = &Ink{Text: text, Color: color}
+		i.Text = &Ink{Text: text, Color: color, Marks: marks}
 	}
 	return nil
 }
