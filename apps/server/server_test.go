@@ -66,6 +66,27 @@ func TestEraseLineRefusesToDropWriting(t *testing.T) {
 	}
 }
 
+func TestDeleteCell(t *testing.T) {
+	d := newDoc()
+	first := d.Root.ID
+	if d.deleteCell(first) != errLastCell {
+		t.Fatal("deleted the whole board")
+	}
+	must(t, d.write(first, "text", "goes", "black"))
+	must(t, d.split(first, "v", "black"))
+	right := d.Root.B.ID
+	must(t, d.split(right, "h", "black"))
+	must(t, d.write(right, "text", "stays", "black"))
+
+	must(t, d.deleteCell(first))
+	if _, r := d.find(right); r.X != 0 || r.W != boardW || d.Root.Dir != "h" {
+		t.Fatalf("the neighbour should take the space, got %+v", r)
+	}
+	if raw, _ := json.Marshal(d); bytes.Contains(raw, []byte("goes")) || !bytes.Contains(raw, []byte("stays")) {
+		t.Fatalf("wrong writing left: %s", raw)
+	}
+}
+
 func TestLimits(t *testing.T) {
 	d := newDoc()
 	id := d.Root.ID
@@ -354,6 +375,42 @@ func TestGoogleSignIn(t *testing.T) {
 	}
 	if code := p.do("POST", "/auth/dev", map[string]string{"email": "x@example.com"}, nil); code != 404 {
 		t.Fatalf("test sign-in is open: %d", code)
+	}
+}
+
+func TestPublicPages(t *testing.T) {
+	e := start(t, func(c *Config) { c.Operator, c.Contact = "Ana <b>", "hi@example.com" })
+	for _, path := range []string{"/about", "/privacy", "/terms"} {
+		res, err := http.Get(e.url + path)
+		must(t, err)
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		for _, want := range []string{"Ana &lt;b&gt;", "mailto:hi@example.com", `href="/privacy"`, "</html>"} {
+			if !strings.Contains(string(body), want) {
+				t.Errorf("%s (%d) lacks %q", path, res.StatusCode, want)
+			}
+		}
+	}
+}
+
+func TestDeleteUser(t *testing.T) {
+	e := start(t, nil)
+	ana, bo := e.person(t), e.person(t)
+	board := ana.signIn("ana@example.com")
+	bosBoard := bo.signIn("bo@example.com")
+	ana.do("PUT", "/api/boards/"+board+"/members", map[string]string{"email": "bo@example.com", "role": "editor"}, nil)
+	must(t, e.store.deleteUser("bo@example.com"))
+	if code := bo.do("GET", "/api/boards/"+board, nil, nil); code != 401 {
+		t.Fatalf("still signed in: %d", code)
+	}
+	if _, err := e.store.loadDoc(bosBoard); err != errNotFound {
+		t.Fatal("their board is still there")
+	}
+	if m, _ := e.store.members(board); len(m) != 0 {
+		t.Fatal("still a member")
+	}
+	if e.store.deleteUser("nobody@example.com") != errNotFound {
+		t.Fatal("no error for an unknown person")
 	}
 }
 

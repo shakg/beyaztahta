@@ -1,0 +1,32 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>{{template "title" .}}</title>
+    <meta name="description" content="whiteb is a shared online whiteboard that behaves like the real one on your team's wall." />
+    <style>
+      body { margin: 0; padding: 28px 16px; background: #a9b9ba; color: #22262b; font: 17px/1.6 system-ui, sans-serif; }
+      main { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 36px clamp(20px, 6vw, 56px) 28px; background: #fcfdfd; border: 12px solid #cfd5d7; border-radius: 7px; box-shadow: 0 16px 30px #1b2a2c4d, 0 0 0 1px #7d878b, inset 0 0 0 1px #7d878b; }
+      h1 { margin: 0 0 16px; font-size: 32px; line-height: 1.2; }
+      h2 { margin: 30px 0 6px; font-size: 20px; }
+      p, ul { margin: 0 0 12px; }
+      ul { padding-left: 22px; }
+      a { color: #1b4db3; }
+      a.button { display: inline-block; margin: 8px 0; padding: 10px 20px; border-radius: 7px; background: #1b4db3; color: #fff; font-weight: 600; text-decoration: none; }
+      nav { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 34px; padding-top: 14px; border-top: 1px solid #cfd5d7; }
+    </style>
+  </head>
+  <body>
+    <main>
+      {{template "body" .}}
+      <nav>
+        <a href="/">Open whiteb</a>
+        <a href="/about">About</a>
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms of service</a>
+      </nav>
+    </main>
+  </body>
+</html>{{end}}

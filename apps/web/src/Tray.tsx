@@ -20,6 +20,8 @@ const initials = (name: string) =>
 
 interface Props {
   canWrite: boolean;
+  /** Show how the board works, while it is still blank. */
+  hint?: boolean;
   color: Color;
   people: Person[];
   self?: string;
@@ -60,6 +62,7 @@ export function Tray(p: Props) {
       ) : (
         <span className="traynote">You can view this board</span>
       )}
+      {p.hint && <span className="traynote">Click the board to write. Right-click to add a row or column.</span>}
       <div className="people">
         {shown.map((m) => (
           <span

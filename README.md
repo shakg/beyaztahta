@@ -31,6 +31,8 @@ Google starts the login in testing mode, where only the people you list as test 
    GOOGLE_CLIENT_SECRET=...
    DEV_LOGIN=false
    PORT=0
+   OPERATOR_NAME=...
+   CONTACT_EMAIL=...
    ```
 
    `PORT=0` takes any free port on the server's loopback address, so it can't clash with another app. Traefik doesn't use it.
@@ -41,11 +43,29 @@ Boards live in the named volume `data`, which survives redeploys. "Deploy with f
 
 Any other host works too, as long as something in front of the app serves HTTPS and passes WebSockets through.
 
+## Leave Google's testing mode
+
+1. Set `OPERATOR_NAME` and `CONTACT_EMAIL`, and deploy. This turns on the public pages. Read the privacy policy and terms (`apps/server/pages`) and check that they are true for you.
+2. Verify the domain in [Search Console](https://search.google.com/search-console) with a Google account that owns the Cloud project.
+3. In [Branding](https://console.cloud.google.com/auth/branding), set the authorized domain `beyaztahta.app` and these links:
+   - Home page: `https://beyaztahta.app/about`
+   - Privacy policy: `https://beyaztahta.app/privacy`
+   - Terms of service: `https://beyaztahta.app/terms`
+4. In [Audience](https://console.cloud.google.com/auth/audience), choose Publish app. In Branding, choose Verify branding, then Publish branding within 7 days.
+
+When someone asks for their data to be deleted:
+
+```sh
+docker compose exec whiteb /whiteb delete-user someone@example.com
+```
+
 ## How it works
 
-- Point at a space: **Write** puts text at its top left. **Add** draws a line or a title.
-- **Row** draws a line from top to bottom, **Column** from left to right. To swap them, change `LINE_FOR` in `apps/web/src/Board.tsx`.
-- Drag a line to move it. Point at it to erase it.
+- Click a space to write in it. The text starts at its top left.
+- Right-click a space to add a row, a column or a title, to erase its writing, or to delete it. On a phone, tap to write and press and hold for the menu.
+- **Add row** draws a line from top to bottom, **Add column** from left to right. To swap them, change `LINE_FOR` in `apps/web/src/Board.tsx`.
+- Drag a line to move it. Click it to erase it and join the two sides.
+- Deleting a row, a column or a line asks first, and can be undone right after.
 - The tray holds the markers, the eraser (wipes the board) and settings, where you share the board.
 - Everyone gets one board. People you add see it live, and can write or only view.
 

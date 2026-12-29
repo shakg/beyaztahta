@@ -14,7 +14,7 @@ export type Op =
   | { t: "split"; id: string; dir: Dir; color: Color }
   | { t: "write"; id: string; field: Field; text: string; color: Color }
   | { t: "move"; id: string; pos: number }
-  | { t: "eraseLine" | "eraseCell"; id: string }
+  | { t: "eraseLine" | "eraseCell" | "deleteCell"; id: string }
   | { t: "wipe" | "undo" };
 
 export interface Refusal {

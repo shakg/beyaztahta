@@ -139,6 +139,29 @@ func (s *Store) signOut(token string) error {
 	return err
 }
 
+// deleteUser removes everything held about a person: account, sessions, board
+// and invitations to other boards.
+func (s *Store) deleteUser(email string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var found int64
+	for _, q := range []string{`DELETE FROM users WHERE email = ?`, `DELETE FROM members WHERE email = ?`} {
+		res, err := tx.Exec(q, email)
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		found += n
+	}
+	if found == 0 {
+		return errNotFound
+	}
+	return tx.Commit()
+}
+
 func (s *Store) userByToken(token string) (*User, error) {
 	u := &User{}
 	err := s.db.QueryRow(`SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id

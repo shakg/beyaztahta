@@ -6,19 +6,14 @@ const Icon = (p: { children: ReactNode }) => (
   </svg>
 );
 
-export const WriteIcon = () => (
-  <Icon>
-    <path d="M4 20l1-4.5L16.5 4 20 7.5 8.500 19zM14 6.500 17.500 10" />
-  </Icon>
-);
-export const AddIcon = () => (
-  <Icon>
-    <path d="M12 5v14M5 12h14" />
-  </Icon>
-);
 export const EraseIcon = () => (
   <Icon>
     <path d="M9 19 4 14l9.500-9.500 6 6L11 19zM8.500 9.500l6 6M9 19h11" />
+  </Icon>
+);
+export const DeleteIcon = () => (
+  <Icon>
+    <path d="M4 7h16M9.500 7V4h5v3M6.500 7l1 13h9l1-13M10.500 11v5M13.500 11v5" />
   </Icon>
 );
 export const TitleIcon = () => (

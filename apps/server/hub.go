@@ -224,7 +224,7 @@ func (h *Hub) handle(boardID string, c *Client, op Op) {
 	r.version++
 	r.undo = nil
 	switch op.T {
-	case "eraseLine", "eraseCell", "wipe":
+	case "eraseLine", "eraseCell", "deleteCell", "wipe":
 		r.undo, r.undoVersion, r.undoBy = before, r.version, c
 	}
 	r.broadcast(r.state())
@@ -235,7 +235,7 @@ func (h *Hub) handle(boardID string, c *Client, op Op) {
 
 func (r *Room) apply(c *Client, op Op) error {
 	switch op.T {
-	case "split", "write", "eraseCell":
+	case "split", "write", "eraseCell", "deleteCell":
 		if name := r.writer(op.ID, c); name != "" {
 			return opError(name + " is writing here.")
 		}
@@ -264,6 +264,8 @@ func (r *Room) apply(c *Client, op Op) error {
 		return r.doc.eraseLine(op.ID)
 	case "eraseCell":
 		return r.doc.eraseCell(op.ID)
+	case "deleteCell":
+		return r.doc.deleteCell(op.ID)
 	case "wipe":
 		r.doc.wipe()
 		return nil

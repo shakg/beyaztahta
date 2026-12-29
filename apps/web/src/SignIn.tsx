@@ -45,6 +45,7 @@ export function SignIn(p: { session: Session }) {
       {!p.session.google && !p.session.dev && (
         <p>Sign-in isn’t set up yet. Add the Google keys described in the README, then restart.</p>
       )}
+      {p.session.pages && <PageLinks />}
     </div>
   );
 
@@ -72,6 +73,14 @@ export function SignIn(p: { session: Session }) {
     </main>
   );
 }
+
+export const PageLinks = () => (
+  <nav className="pages">
+    <a href="/about">About</a>
+    <a href="/privacy">Privacy policy</a>
+    <a href="/terms">Terms</a>
+  </nav>
+);
 
 const GoogleMark = () => (
   <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
