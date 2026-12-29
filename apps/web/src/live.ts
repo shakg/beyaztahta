@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { replace, reuse, withInk, type Color, type Dir, type Doc, type Field, type Ink, type Mark, type Side, type Style } from "./board";
+import type { PlainNode } from "./boardFile";
 import { within, type Item, type Look } from "./items";
 import { firstBoard } from "./start";
 
@@ -16,6 +17,7 @@ export type Op =
   | { t: "split"; id: string; dir: Dir; color: Color }
   | { t: "write"; id: string; field: Field; text: string; color: Color; marks?: Mark[] }
   | { t: "style"; id: string; style: Style } // no id: every space
+  | { t: "template"; board: PlainNode; replace: boolean }
   | { t: "move"; id: string; pos: number }
   | { t: "place"; id: string; to: string; side: Side }
   | ({ t: "stick"; id: string; x: number; y: number } & Look)

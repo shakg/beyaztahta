@@ -3,9 +3,11 @@ import { Activity } from "./Activity";
 import { api, type BoardInfo, type LinkRole, type Session, type User } from "./api";
 import { Dialog } from "./Board";
 import type { Doc } from "./board";
-import { BoardsIcon, ChevronIcon, CloseIcon, ExportIcon, HistoryIcon, PencilIcon, PeopleIcon, PersonIcon } from "./icons";
+import type { PlainNode } from "./boardFile";
+import { BoardsIcon, ChevronIcon, CloseIcon, ExportIcon, HistoryIcon, PencilIcon, PeopleIcon, PersonIcon, TemplateIcon } from "./icons";
 import type { Role } from "./live";
 import "./settings.css";
+import { Templates } from "./Templates";
 import { Export, Import } from "./Transfer";
 
 interface Props {
@@ -15,10 +17,12 @@ interface Props {
   role?: Role;
   doc?: Doc;
   onChange(): void;
+  /** Puts a template on this board. Missing for people who can't write on it. */
+  onTemplate?(board: PlainNode, replace: boolean): void;
   onClose(): void;
 }
 
-type Page = "sharing" | "activity" | "name" | "export" | "boards" | "account";
+type Page = "sharing" | "activity" | "name" | "export" | "boards" | "templates" | "account";
 
 const TITLES: Record<Page, string> = {
   sharing: "Sharing",
@@ -26,6 +30,7 @@ const TITLES: Record<Page, string> = {
   name: "Rename or delete",
   export: "Export",
   boards: "All boards",
+  templates: "Templates",
   account: "Account",
 };
 
@@ -305,10 +310,16 @@ export function Settings(p: Props) {
             />
             <button>Create</button>
           </form>
+          <div className="import">
+            <span>Or start from a ready layout.</span>
+            <button onClick={() => go("templates")}>Templates</button>
+          </div>
           <Import />
         </section>
       </>
     ),
+
+    templates: () => <Templates boardId={p.boardId} boardName={boardName} doc={p.doc} onUse={p.onTemplate} />,
 
     account: () => (
       <section>
@@ -346,6 +357,7 @@ export function Settings(p: Props) {
           {tab("export", <ExportIcon />, "PNG, SVG or JSON")}
           <h3>You</h3>
           {tab("boards", <BoardsIcon />, boards.length === 1 ? "1 board" : `${boards.length} boards`)}
+          {tab("templates", <TemplateIcon />, "Layouts to start from")}
           {tab("account", <PersonIcon />, p.user.email)}
         </nav>
 
