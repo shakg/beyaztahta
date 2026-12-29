@@ -717,44 +717,6 @@ dialog::backdrop {
   font-size: 21px;
   letter-spacing: -0.01em;
 }
-.sheet h3 {
-  margin: 0 0 4px;
-  font-size: 15px;
-}
-.sheet header,
-.sheet footer,
-.sheet .row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-.sheet section {
-  margin-top: 18px;
-}
-.sheet section + section {
-  padding-top: 18px;
-  border-top: 1px solid #dde2e4;
-}
-.sheet footer {
-  margin-top: 20px;
-  padding-top: 12px;
-  border-top: 1px solid #dde2e4;
-  color: #586468;
-  font-size: 14px;
-}
-.sheet .row {
-  align-items: end;
-}
-.sheet label {
-  flex: 1;
-  display: grid;
-  gap: 6px;
-  font-weight: 600;
-}
-.sheet label > * {
-  font-weight: 400;
-}
 input,
 select,
 .sheet button,
@@ -798,86 +760,6 @@ a.primary,
 }
 .sheet button.plain:hover {
   background: #eef2f3;
-}
-.invite {
-  display: flex;
-  gap: 8px;
-}
-.transfer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-.transfer button:nth-child(4) {
-  margin-left: auto;
-}
-.sheet ul {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
-}
-.sheet li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 0;
-}
-.who,
-.sheet li a {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.sheet li a {
-  color: inherit;
-  padding: 6px 10px;
-  margin: 0 -10px;
-  border-radius: 7px;
-  text-decoration: none;
-}
-.sheet li a:hover {
-  background: #eef2f3;
-}
-.sheet li a[aria-current] {
-  font-weight: 650;
-}
-.sheet .boards {
-  max-height: 212px;
-  overflow-y: auto;
-  margin: 4px -10px 0;
-  padding: 0 10px;
-}
-.sheet .boards li {
-  padding: 1px 0;
-}
-.sheet .boards a {
-  margin: 0 -6px;
-  padding: 6px;
-}
-.sheet .boards a[aria-current] {
-  background: #e3ebf8;
-}
-.sheet h3 + .invite {
-  margin-top: 8px;
-}
-.boards + .invite {
-  margin-top: 10px;
-}
-.sheet .delete {
-  margin: 10px 0 0 -8px;
-  color: #a81d23;
-}
-.sheet small {
-  display: block;
-  font-weight: 400;
-  font-size: 13px;
-  color: #586468;
-}
-.fine {
-  margin: 10px 0 0;
-  font-size: 13.500px;
-  color: #586468;
 }
 .buttons {
   display: flex;
@@ -954,20 +836,6 @@ a.primary,
   display: inline-flex;
   align-items: center;
   text-decoration: none;
-}
-@media (max-width: 480px) {
-  .transfer button:nth-child(4) {
-    margin-left: 0;
-  }
-  .invite {
-    flex-wrap: wrap;
-  }
-  .invite input {
-    flex-basis: 100%;
-  }
-  .invite select {
-    flex: 1;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   * {
