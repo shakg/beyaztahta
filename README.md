@@ -41,7 +41,9 @@ Google starts the login in testing mode, where only the people you list as test 
 4. In Domains, add `beyaztahta.app` for the service `whiteb`, container port `8080`, with HTTPS on and a Let's Encrypt certificate.
 5. Deploy. Register `https://beyaztahta.app/auth/google/callback` as a redirect URI in Google if it isn't there yet.
 
-Boards live in the named volume `data`, which survives redeploys. "Deploy with fresh volumes" deletes them.
+Boards live in PostgreSQL, in the named volume `postgres`, which survives redeploys. "Deploy with fresh volumes" deletes them.
+
+Older versions kept boards in a SQLite file in the volume `data`. The first start copies it into PostgreSQL and leaves the file as a backup. Once you have checked your boards, delete it with `docker compose exec whiteb /whiteb delete-sqlite`.
 
 Any other host works too, as long as something in front of the app serves HTTPS and passes WebSockets through.
 
@@ -71,17 +73,23 @@ docker compose exec whiteb /whiteb delete-user someone@example.com
 - Deleting a row, a column or a line asks first, and can be undone right after.
 - The tray holds the markers, the eraser (wipes the board) and settings, where you share the board.
 - Settings exports the board as PNG, SVG or JSON, and imports a JSON export. An import replaces the board, asks first unless the board is blank, and can be undone right after.
-- Everyone gets one board. People you add see it live, and can write or only view.
+- Everyone starts with one empty board and can have up to 50. Each is private until its owner shares it. People you add see it live, and can write or only view.
+- Settings lists your boards and the ones shared with you. Pick one to switch. Signing in opens the board you used last.
 
 ## Code
 
-- `apps/server`: Go. Sign-in, sharing, WebSocket sync, SQLite. Also serves the web app.
+- `apps/server`: Go. Sign-in, sharing, WebSocket sync, PostgreSQL. Also serves the web app.
 - `apps/web`: React and TypeScript.
 
 ```sh
+docker run -d -p 127.0.0.1:5432:5432 -e POSTGRES_USER=whiteb -e POSTGRES_PASSWORD=whiteb postgres:18-alpine
 cd apps/server && PUBLIC_URL=http://localhost:5173 DEV_LOGIN=true go run .
 cd apps/web && npm install && npm run dev   # http://localhost:5173
 cd apps/server && go test ./...
 ```
 
-All data is in the `data` volume (`/data/whiteb.db`).
+To back up the data:
+
+```sh
+docker compose exec -T whiteb-db pg_dump -U whiteb whiteb > whiteb.sql
+```

@@ -16,17 +16,20 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
 )
 
 type Config struct {
-	Addr, PublicURL, DBPath, WebDir string
-	GoogleID, GoogleSecret          string
-	GoogleAuthURL, GoogleTokenURL   string
-	DevLogin                        bool
-	Operator, Contact               string // shown on the public pages
+	Addr, PublicURL, WebDir       string
+	DatabaseURL                   string
+	OldPath                       string // SQLite file of older versions, imported once
+	GoogleID, GoogleSecret        string
+	GoogleAuthURL, GoogleTokenURL string
+	DevLogin                      bool
+	Operator, Contact             string // shown on the public pages
 }
 
 func env(key, fallback string) string {
@@ -40,7 +43,8 @@ func loadConfig() (Config, error) {
 	c := Config{
 		Addr:           env("ADDR", ":8080"),
 		PublicURL:      strings.TrimRight(env("PUBLIC_URL", "http://localhost:8080"), "/"),
-		DBPath:         env("DB_PATH", "whiteb.db"),
+		DatabaseURL:    env("DATABASE_URL", "postgres://whiteb:whiteb@localhost:5432/whiteb"),
+		OldPath:        env("DB_PATH", "whiteb.db"),
 		WebDir:         env("WEB_DIR", "../web/dist"),
 		GoogleID:       os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleSecret:   os.Getenv("GOOGLE_CLIENT_SECRET"),
@@ -82,8 +86,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /auth/logout", s.logout)
 
 	mux.HandleFunc("GET /api/session", s.session)
+	mux.HandleFunc("POST /api/boards", s.postBoard)
 	mux.HandleFunc("GET /api/boards/{id}", s.withBoard(false, s.getBoard))
 	mux.HandleFunc("PATCH /api/boards/{id}", s.withBoard(true, s.patchBoard))
+	mux.HandleFunc("DELETE /api/boards/{id}", s.withBoard(true, s.deleteBoard))
 	mux.HandleFunc("PUT /api/boards/{id}/members", s.withBoard(true, s.putMember))
 	mux.HandleFunc("DELETE /api/boards/{id}/members/{email}", s.withBoard(true, s.deleteMember))
 	mux.HandleFunc("GET /api/boards/{id}/live", s.live)
@@ -120,12 +126,12 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		boards, err := s.store.boards(u)
+		boards, last, err := s.store.boards(u)
 		if err != nil {
 			serverError(w, err)
 			return
 		}
-		out["user"], out["boards"] = u, boards
+		out["user"], out["boards"], out["last"] = u, boards, last
 	}
 	writeJSON(w, out)
 }
@@ -171,15 +177,81 @@ func (s *Server) getBoard(w http.ResponseWriter, r *http.Request, b *Board) {
 	writeJSON(w, b)
 }
 
+func boardName(w http.ResponseWriter, raw string) (string, bool) {
+	name := cleanName(raw)
+	if n := utf8.RuneCountInString(name); n == 0 || n > 60 {
+		writeError(w, http.StatusBadRequest, "Use a name of 1 to 60 characters.")
+		return "", false
+	}
+	return name, true
+}
+
+// cleanName also drops control characters: PostgreSQL can't store a zero byte.
+func cleanName(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+}
+
+func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) {
+	u, err := s.user(r)
+	if errors.Is(err, errNotFound) {
+		writeError(w, http.StatusUnauthorized, "Sign in first.")
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	var in struct{ Name string }
+	if !readJSON(w, r, &in) {
+		return
+	}
+	name, ok := boardName(w, in.Name)
+	if !ok {
+		return
+	}
+	b, err := s.store.createBoard(u, name)
+	if refused(w, err) {
+		return
+	}
+	writeJSON(w, b)
+}
+
+func (s *Server) deleteBoard(w http.ResponseWriter, r *http.Request, b *Board) {
+	u, err := s.user(r)
+	if err == nil {
+		err = s.store.deleteBoard(b.ID, u)
+	}
+	if refused(w, err) {
+		return
+	}
+	s.hub.recheck(b.ID) // sends away the people who have it open
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// refused answers the request if err is set, and reports whether it did.
+func refused(w http.ResponseWriter, err error) bool {
+	var shown opError
+	if errors.As(err, &shown) {
+		writeError(w, http.StatusConflict, string(shown))
+	} else if err != nil {
+		serverError(w, err)
+	}
+	return err != nil
+}
+
 func (s *Server) patchBoard(w http.ResponseWriter, r *http.Request, b *Board) {
 	var in struct{ Name, LinkRole *string }
 	if !readJSON(w, r, &in) {
 		return
 	}
 	if in.Name != nil {
-		b.Name = strings.TrimSpace(*in.Name)
-		if n := utf8.RuneCountInString(b.Name); n == 0 || n > 60 {
-			writeError(w, http.StatusBadRequest, "Use a name of 1 to 60 characters.")
+		var ok bool
+		if b.Name, ok = boardName(w, *in.Name); !ok {
 			return
 		}
 	}
@@ -238,7 +310,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	s.hub.serve(r.Context(), ws, r.PathValue("id"), u)
+	s.hub.serve(r.Context(), ws, r.PathValue("id"), u, r.URL.Query().Has("opened"))
 }
 
 // static serves the built web app, and index.html for the app's own paths.
@@ -289,7 +361,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	store, err := openStore(cfg.DBPath)
+	store, err := openStore(cfg.DatabaseURL, cfg.OldPath)
 	if err != nil {
 		log.Fatalf("open database: %v", err)
 	}
@@ -299,7 +371,17 @@ func main() {
 		if err := store.deleteUser(email); err != nil {
 			log.Fatalf("delete %s: %v", email, err)
 		}
-		log.Printf("deleted %s, their board and their place on other boards", email)
+		if err := deleteFromSQLite(cfg.OldPath, email); err != nil {
+			log.Fatalf("deleted %s, but not from the old copy %s: %v", email, cfg.OldPath, err)
+		}
+		log.Printf("deleted %s, their boards and their place on other boards", email)
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "delete-sqlite" {
+		if err := store.deleteSQLite(cfg.OldPath); err != nil {
+			log.Fatalf("delete %s: %v", cfg.OldPath, err)
+		}
+		log.Printf("deleted %s", cfg.OldPath)
 		return
 	}
 	if cfg.GoogleID == "" && !cfg.DevLogin {

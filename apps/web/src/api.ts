@@ -18,6 +18,8 @@ export interface BoardInfo {
 export interface Session {
   user: User | null;
   boards?: BoardInfo[];
+  /** The board they had open last. */
+  last?: string;
   google: boolean;
   dev: boolean;
   /** Whether /about, /privacy and /terms exist. */

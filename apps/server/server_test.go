@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,8 +13,10 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -170,9 +174,33 @@ type testServer struct {
 	url string
 }
 
+// testDatabase gives each test its own empty schema.
+func testDatabase(t *testing.T) string {
+	t.Helper()
+	base := env("TEST_DATABASE_URL", "postgres://whiteb:whiteb@localhost:5432/whiteb")
+	db, err := sql.Open("pgx", base)
+	must(t, err)
+	if err := db.Ping(); err != nil {
+		t.Fatalf("the tests need PostgreSQL, see AGENTS.md: %v", err)
+	}
+	name := "test_" + strings.ToLower(rand.Text())
+	_, err = db.Exec("CREATE SCHEMA " + name)
+	must(t, err)
+	t.Cleanup(func() {
+		db.Exec("DROP SCHEMA " + name + " CASCADE")
+		db.Close()
+	})
+	u, err := url.Parse(base)
+	must(t, err)
+	q := u.Query()
+	q.Set("search_path", name)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
 func start(t *testing.T, change func(*Config)) testServer {
 	t.Helper()
-	store, err := openStore(filepath.Join(t.TempDir(), "test.db"))
+	store, err := openStore(testDatabase(t), "")
 	must(t, err)
 	cfg := Config{PublicURL: "http://localhost:8080", DevLogin: true, WebDir: t.TempDir()}
 	if change != nil {
@@ -208,14 +236,23 @@ func (p person) do(method, path string, body any, out any) int {
 	return res.StatusCode
 }
 
+type sessionInfo struct {
+	Boards []Board
+	Last   string
+}
+
+func (p person) session() (s sessionInfo) {
+	p.t.Helper()
+	p.do("GET", "/api/session", nil, &s)
+	return s
+}
+
 func (p person) signIn(email string) string {
 	p.t.Helper()
 	if code := p.do("POST", "/auth/dev", map[string]string{"email": email}, nil); code != 204 {
 		p.t.Fatalf("sign in: %d", code)
 	}
-	var s struct{ Boards []Board }
-	p.do("GET", "/api/session", nil, &s)
-	return s.Boards[0].ID
+	return p.session().Boards[0].ID
 }
 
 type live struct {
@@ -225,7 +262,7 @@ type live struct {
 
 func (p person) open(board string) live {
 	p.t.Helper()
-	ws, _, err := websocket.Dial(p.t.Context(), p.url+"/api/boards/"+board+"/live", &websocket.DialOptions{HTTPClient: p.http})
+	ws, _, err := websocket.Dial(p.t.Context(), p.url+"/api/boards/"+board+"/live?opened", &websocket.DialOptions{HTTPClient: p.http})
 	must(p.t, err)
 	p.t.Cleanup(func() { ws.CloseNow() })
 	return live{p.t, ws}
@@ -464,6 +501,171 @@ func TestDeleteUser(t *testing.T) {
 	}
 	if e.store.deleteUser("nobody@example.com") != errNotFound {
 		t.Fatal("no error for an unknown person")
+	}
+}
+
+func TestSeveralBoards(t *testing.T) {
+	e := start(t, nil)
+	ana, bo := e.person(t), e.person(t)
+	first := ana.signIn("ana@example.com")
+	bosOwn := bo.signIn("bo@example.com")
+	if s := ana.session(); len(s.Boards) != 1 || s.Last != first {
+		t.Fatalf("a new person should start on one empty board: %+v", s)
+	}
+	if code := ana.do("DELETE", "/api/boards/"+first, nil, nil); code != 409 {
+		t.Fatalf("deleted the only board: %d", code)
+	}
+
+	var second Board
+	if code := ana.do("POST", "/api/boards", map[string]string{"name": " Retro\x00 "}, &second); code != 200 || second.Name != "Retro" {
+		t.Fatalf("create: %d %+v", code, second)
+	}
+	if code := ana.do("POST", "/api/boards", map[string]string{"name": " "}, nil); code != 400 {
+		t.Fatalf("made a board without a name: %d", code)
+	}
+	if code := e.person(t).do("POST", "/api/boards", map[string]string{"name": "x"}, nil); code != 401 {
+		t.Fatalf("a stranger made a board: %d", code)
+	}
+	path := "/api/boards/" + second.ID
+
+	// A new board is private.
+	if code := bo.do("GET", path, nil, nil); code != 404 {
+		t.Fatalf("a stranger got %d", code)
+	}
+
+	// Signing in again returns to the board that was open last.
+	ana.open(first).next("state")
+	time.Sleep(5 * time.Millisecond)
+	ana.open(second.ID).next("state")
+	again := e.person(t)
+	again.signIn("ana@example.com")
+	if s := again.session(); len(s.Boards) != 2 || s.Last != second.ID {
+		t.Fatalf("should reopen the last board: %+v", s)
+	}
+
+	// A board opened through a link stays in the list for as long as the link works.
+	ana.do("PATCH", path, map[string]string{"linkRole": "viewer"}, nil)
+	if s := bo.session(); len(s.Boards) != 1 {
+		t.Fatalf("listed a board they never opened: %+v", s)
+	}
+	b := bo.open(second.ID)
+	b.next("state")
+	if s := bo.session(); len(s.Boards) != 2 || s.Boards[0].ID != bosOwn || s.Boards[1].Role != roleViewer || s.Last != second.ID {
+		t.Fatalf("the shared board is missing: %+v", s)
+	}
+	if code := bo.do("DELETE", path, nil, nil); code != 403 {
+		t.Fatalf("a viewer deleted the board: %d", code)
+	}
+
+	if code := ana.do("DELETE", path, nil, nil); code != 204 {
+		t.Fatalf("delete: %d", code)
+	}
+	if got := b.closedWith(); got != closeNoAccess {
+		t.Fatalf("a deleted board's socket closed with %v", got)
+	}
+	if s := bo.session(); len(s.Boards) != 1 || s.Last != bosOwn {
+		t.Fatalf("the deleted board is still listed: %+v", s)
+	}
+}
+
+func TestBoardLimits(t *testing.T) {
+	e := start(t, nil)
+	e.person(t).signIn("ana@example.com")
+	var u User
+	must(t, e.store.db.QueryRow(`SELECT id, email, name FROM users`).Scan(&u.ID, &u.Email, &u.Name))
+	for i := 1; i < maxBoards; i++ {
+		_, err := e.store.createBoard(&u, "more")
+		must(t, err)
+	}
+	if _, err := e.store.createBoard(&u, "more"); err != errTooManyBoards {
+		t.Fatalf("got %v", err)
+	}
+
+	// Deleting everything at once still leaves one.
+	list, _, err := e.store.boards(&u)
+	must(t, err)
+	var wg sync.WaitGroup
+	for _, b := range list {
+		wg.Go(func() { e.store.deleteBoard(b.ID, &u) })
+	}
+	wg.Wait()
+	if list, _, _ = e.store.boards(&u); len(list) != 1 {
+		t.Fatalf("%d boards left", len(list))
+	}
+}
+
+// The schema and writes of the last SQLite version.
+const oldSQLite = `
+CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
+CREATE TABLE boards (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, link_role TEXT NOT NULL DEFAULT 'none', doc TEXT NOT NULL);
+CREATE TABLE members (board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, email TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (board_id, email));
+INSERT INTO users VALUES ('u1', 'ana@example.com', 'Ana Ş'), ('u2', 'bo@example.com', 'Bo');
+INSERT INTO members VALUES ('b1', 'bo@example.com', 'editor');`
+
+func TestImportFromSQLite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "whiteb.db")
+	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	must(t, err)
+	_, err = old.Exec(oldSQLite)
+	must(t, err)
+	doc := newDoc()
+	must(t, doc.write(doc.Root.ID, "text", "still “here”", "red"))
+	raw, _ := json.Marshal(doc)
+	// Sign-in stored a blob, later saves stored text.
+	_, err = old.Exec(`INSERT INTO boards VALUES ('b1', 'u1', 'Ana’s board', 'viewer', ?), ('b2', 'u2', 'Bo’s board', 'none', ?)`, raw, string(raw))
+	must(t, err)
+	_, err = old.Exec(`INSERT INTO sessions VALUES (?, 'u1', ?)`, hashToken("token"), time.Now().Add(time.Hour).Unix())
+	must(t, err)
+	must(t, old.Close())
+
+	db := testDatabase(t)
+	store, err := openStore(db, path)
+	must(t, err)
+	u, err := store.userByToken("token")
+	must(t, err)
+	if u.Name != "Ana Ş" {
+		t.Fatalf("signed in as %+v", u)
+	}
+	for _, id := range []string{"b1", "b2"} {
+		d, err := store.loadDoc(id)
+		must(t, err)
+		if d.Root.Text.Text != "still “here”" {
+			t.Fatalf("%s lost its writing: %+v", id, d.Root)
+		}
+	}
+	b, err := store.board("b1", &User{ID: "u2", Email: "bo@example.com"})
+	must(t, err)
+	if b.Role != roleEditor || b.LinkRole != roleViewer || b.Name != "Ana’s board" {
+		t.Fatalf("sharing changed: %+v", b)
+	}
+
+	// Later starts must not bring old data back.
+	must(t, store.deleteUser("bo@example.com"))
+	must(t, store.updateBoard("b1", "Renamed", roleNone))
+	store.db.Close()
+	store, err = openStore(db, path)
+	must(t, err)
+	defer store.db.Close()
+	if b, err := store.board("b1", u); err != nil || b.Name != "Renamed" {
+		t.Fatalf("imported twice: %+v %v", b, err)
+	}
+	if _, err := store.loadDoc("b2"); err != errNotFound {
+		t.Fatal("a deleted board came back")
+	}
+
+	must(t, deleteFromSQLite(path, "bo@example.com"))
+	old, err = openSQLite(path)
+	must(t, err)
+	var left int
+	must(t, old.QueryRow(`SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM boards) + (SELECT count(*) FROM members)`).Scan(&left))
+	old.Close()
+	if left != 2 {
+		t.Fatalf("%d rows left in the old file, want Ana and one board", left)
+	}
+	must(t, store.deleteSQLite(path))
+	if _, err := os.Stat(path); err == nil {
+		t.Fatal("the old file is still there")
 	}
 }
 

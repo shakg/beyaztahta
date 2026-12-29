@@ -4,7 +4,11 @@ services:
     restart: unless-stopped
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${PORT:-8080}:8080"
+    depends_on:
+      whiteb-db:
+        condition: service_healthy
     environment:
+      DATABASE_URL: postgres://whiteb:whiteb@whiteb-db:5432/whiteb
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -12,7 +16,27 @@ services:
       OPERATOR_NAME: ${OPERATOR_NAME:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
     volumes:
-      - data:/data
+      - data:/data # the SQLite file of older versions, imported on the first start
+
+  # No port is published: only the whiteb service can reach it, so the password
+  # is fixed. The long name keeps it apart from other databases on a shared proxy
+  # network.
+  whiteb-db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: whiteb
+      POSTGRES_PASSWORD: whiteb
+      POSTGRES_DB: whiteb
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, which only answers once the first-time setup is finished.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "whiteb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
 volumes:
   data:
+  postgres:

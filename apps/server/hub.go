@@ -70,17 +70,28 @@ type Hub struct {
 
 func newHub(s *Store) *Hub { return &Hub{store: s, rooms: map[string]*Room{}} }
 
-func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *User) {
+// serve runs one connection. opened is false when the browser is only
+// reconnecting to a board it already had open.
+func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *User, opened bool) {
 	ws.SetReadLimit(256 << 10) // an imported board comes as one message
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	c := &Client{id: randomID(6), user: u, send: make(chan []byte, 64), ws: ws}
-	if err := h.join(boardID, c); err != nil {
+	if err := h.join(boardID, c); errors.Is(err, errNotFound) {
 		ws.Close(closeNoAccess, "no access")
+		return
+	} else if err != nil {
+		log.Printf("open board: %v", err)
+		ws.Close(websocket.StatusTryAgainLater, "try again")
 		return
 	}
 	defer h.leave(boardID, c)
+	if opened {
+		if err := h.store.visit(boardID, u); err != nil {
+			log.Printf("remember visit: %v", err)
+		}
+	}
 
 	go func() {
 		defer cancel()
