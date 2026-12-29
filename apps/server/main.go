@@ -206,15 +206,25 @@ func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	var in struct{ Name string }
-	if !readJSON(w, r, &in) {
+	var in struct {
+		Name  string
+		Board *Node // an exported board to start from
+	}
+	if !readJSONUpTo(256<<10, w, r, &in) {
 		return
 	}
 	name, ok := boardName(w, in.Name)
 	if !ok {
 		return
 	}
-	b, err := s.store.createBoard(u, name)
+	doc := newDoc()
+	if in.Board != nil {
+		if doc, err = importDoc(in.Board); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	b, err := s.store.createBoard(u, name, doc)
 	if refused(w, err) {
 		return
 	}
@@ -332,7 +342,11 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(v); err != nil {
+	return readJSONUpTo(16<<10, w, r, v)
+}
+
+func readJSONUpTo(limit int64, w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "Malformed request.")
 		return false
 	}

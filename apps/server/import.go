@@ -6,18 +6,18 @@ import (
 	"unicode/utf8"
 )
 
-const errBadFile = opError("This file isn’t a valid board, so nothing was changed.")
+const errBadFile = opError("This file isn’t a valid board, so nothing was imported.")
 
-// replaceWith puts an imported board in place of this one. The import comes from
-// a file, so it is checked in full and rebuilt before anything changes.
-func (d *Doc) replaceWith(in *Node) error {
+// importDoc makes a board from the root of an exported one. That comes from a
+// file, so it is checked in full and rebuilt.
+func importDoc(in *Node) (*Doc, error) {
 	root, err := imported(in, Rect{0, 0, boardW, boardH})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	d.wipe()
+	d := newDoc()
 	d.Root = root
-	return nil
+	return d, nil
 }
 
 // imported copies the parts of a node that a board can hold, under new ids.

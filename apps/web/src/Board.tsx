@@ -45,7 +45,7 @@ const nameFor = (dir: Dir) => (LINE_FOR.row === dir ? "row" : "column");
 const FULL = "This space is full. Erase something first.";
 
 /** What to call something that can be undone, when it isn't an erase. */
-const DONE: Record<string, string | undefined> = { place: "Moved.", import: "Imported." };
+const DONE: Record<string, string | undefined> = { place: "Moved." };
 
 interface Editing {
   id: string;
@@ -542,20 +542,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
           onChange={p.onSessionChange}
           onClose={() => setDialog(undefined)}
         >
-          {doc && (
-            <Transfer
-              doc={doc}
-              name={me?.name ?? "beyaztahta"}
-              onImport={
-                canWrite
-                  ? (root) => {
-                      send({ t: "import", root });
-                      setDialog(undefined);
-                    }
-                  : undefined
-              }
-            />
-          )}
+          {doc && <Transfer doc={doc} name={me?.name ?? "beyaztahta"} />}
         </Settings>
       )}
       {dialog === "wipe" && (

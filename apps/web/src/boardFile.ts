@@ -1,9 +1,9 @@
 import { COLORS, H, MAX_TEXT, MAX_TITLE, MIN_H, MIN_W, W, type Color, type Dir, type Ink, type Node, type Rect } from "./board";
 
 // The JSON a board is exported to and imported from. It holds the lines and the
-// writing, but no ids: the server gives an imported board its own.
+// writing, but no ids: importing makes a new board with its own.
 
-export const MAX_FILE = 200 << 10; // bytes. The server takes 256 KB with the message around it.
+export const MAX_FILE = 200 << 10; // bytes. The server takes 256 KB with the request around it.
 
 export interface PlainCell {
   title?: Ink;

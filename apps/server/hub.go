@@ -30,7 +30,6 @@ type Op struct {
 	Pos   float64 `json:"pos"`
 	To    string  `json:"to"`   // place: the cell to move next to
 	Side  string  `json:"side"` // place: left, right, top, bottom or swap
-	Root  *Node   `json:"root"` // import: the board that replaces this one
 }
 
 type Person struct {
@@ -73,7 +72,7 @@ func newHub(s *Store) *Hub { return &Hub{store: s, rooms: map[string]*Room{}} }
 // serve runs one connection. opened is false when the browser is only
 // reconnecting to a board it already had open.
 func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *User, opened bool) {
-	ws.SetReadLimit(256 << 10) // an imported board comes as one message
+	ws.SetReadLimit(32 << 10)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -244,7 +243,7 @@ func (h *Hub) handle(boardID string, c *Client, op Op) {
 	r.version++
 	r.undo = nil
 	switch op.T {
-	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place", "import":
+	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place":
 		r.undo, r.undoVersion, r.undoBy = before, r.version, c
 	}
 	r.broadcast(r.state())
@@ -273,7 +272,7 @@ func (r *Room) apply(c *Client, op Op) error {
 		if name := r.writerIn(n, c); name != "" {
 			return opError(name + " is writing next to this line.")
 		}
-	case "wipe", "undo", "import":
+	case "wipe", "undo":
 		if name := r.writerIn(r.doc.Root, c); name != "" {
 			return opError(name + " is still writing.")
 		}
@@ -297,8 +296,6 @@ func (r *Room) apply(c *Client, op Op) error {
 	case "wipe":
 		r.doc.wipe()
 		return nil
-	case "import":
-		return r.doc.replaceWith(op.Root)
 	case "undo":
 		if r.undo == nil || r.undoBy != c || r.undoVersion != r.version {
 			return opError("The board has changed since, so this can’t be undone.")
