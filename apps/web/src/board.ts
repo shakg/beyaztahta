@@ -75,15 +75,37 @@ export function place(root: Node): Placed {
   return out;
 }
 
-/** Returns a copy of the tree with one node replaced. */
+/** Returns a copy of the tree with one node replaced. Everything beside the way there stays the same object. */
 export function replace(n: Node, id: string, fn: (n: Node) => Node): Node {
   if (n.id === id) return fn(n);
   if (!n.dir) return n;
-  return { ...n, a: replace(n.a, id, fn), b: replace(n.b, id, fn) };
+  const a = replace(n.a, id, fn);
+  const b = a === n.a ? replace(n.b, id, fn) : n.b;
+  return a === n.a && b === n.b ? n : { ...n, a, b };
 }
 
-export function withInk(c: Cell, field: Field, ink: Ink): Cell {
-  return { ...c, [field]: ink.text.trim() ? ink : undefined };
+export function withInk(c: Cell, field: Field, ink?: Ink): Cell {
+  return { ...c, [field]: ink?.text.trim() ? ink : undefined };
+}
+
+const sameInk = (a?: Ink, b?: Ink) => a?.text === b?.text && a?.color === b?.color;
+
+function reuseNode(old: Node, next: Node): Node {
+  if (!old.dir || !next.dir) {
+    const same = !old.dir && !next.dir && old.id === next.id && sameInk(old.title, next.title) && sameInk(old.text, next.text);
+    return same ? old : next;
+  }
+  const a = reuseNode(old.a, next.a);
+  const b = reuseNode(old.b, next.b);
+  const same = old.id === next.id && old.dir === next.dir && old.pos === next.pos && old.color === next.color;
+  return same && a === old.a && b === old.b ? old : { ...next, a, b };
+}
+
+/** The new board, but with the old objects where nothing changed, so that those parts aren't drawn again. */
+export function reuse(old: Doc | undefined, next: Doc): Doc {
+  if (!old) return next;
+  const smudges = JSON.stringify(old.smudges) === JSON.stringify(next.smudges) ? old.smudges : next.smudges;
+  return { root: reuseNode(old.root, next.root), smudges };
 }
 
 export function canSplit(r: Rect, dir: Dir): boolean {

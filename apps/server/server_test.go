@@ -208,7 +208,7 @@ func start(t *testing.T, change func(*Config)) testServer {
 	}
 	s := &Server{cfg: cfg, store: store, hub: newHub(store)}
 	srv := httptest.NewServer(s.routes())
-	t.Cleanup(func() { srv.Close(); store.db.Close() })
+	t.Cleanup(func() { srv.Close(); s.hub.close(); store.db.Close() })
 	return testServer{s, srv.URL}
 }
 
@@ -275,8 +275,9 @@ func (l live) send(op Op) {
 }
 
 type message struct {
-	T, Message, Role string
-	Doc              Doc
+	T, Message, Role, ID, Field string
+	Doc                         Doc
+	Ink                         *Ink
 }
 
 func (l live) next(kind string) message {
@@ -392,10 +393,43 @@ func TestLiveWritingAndUndo(t *testing.T) {
 	if m := a.next("state"); m.Doc.Root.Text.Text != "mine" {
 		t.Fatal("undo lost the writing")
 	}
+	e.hub.close() // stopping the server waits for the last changes to be saved
 	saved, err := e.store.loadDoc(board)
 	must(t, err)
 	if saved.Root.Text.Text != "mine" {
 		t.Fatal("undo wasn't saved")
+	}
+}
+
+func TestTypingSendsOnlyTheInk(t *testing.T) {
+	e := start(t, nil)
+	ana := e.person(t)
+	board := ana.signIn("ana@example.com")
+	old := ana.open(board)
+	ws, _, err := websocket.Dial(t.Context(), e.url+"/api/boards/"+board+"/live?patches", &websocket.DialOptions{HTTPClient: ana.http})
+	must(t, err)
+	a := live{t, ws}
+	cell := a.next("state").Doc.Root.ID
+	old.next("state")
+
+	a.send(Op{T: "write", ID: cell, Field: "text", Text: "hi", Color: "red"})
+	if m := a.next("ink"); m.ID != cell || m.Field != "text" || m.Ink == nil || *m.Ink != (Ink{"hi", "red"}) {
+		t.Fatalf("got %+v", m)
+	}
+	if m := old.next("state"); m.Doc.Root.Text.Text != "hi" {
+		t.Fatal("an older web app needs the whole board")
+	}
+	a.send(Op{T: "write", ID: cell, Field: "text", Text: " ", Color: "red"})
+	if m := a.next("ink"); m.Ink != nil {
+		t.Fatalf("blank writing should be gone, got %+v", m.Ink)
+	}
+	// Reopening right away must not show what was there before.
+	a.send(Op{T: "write", ID: cell, Field: "text", Text: "last", Color: "red"})
+	a.next("ink")
+	a.ws.CloseNow()
+	old.ws.CloseNow()
+	if m := ana.open(board).next("state"); m.Doc.Root.Text.Text != "last" {
+		t.Fatal("lost the last change")
 	}
 }
 
