@@ -468,6 +468,34 @@ func TestGoogleSignIn(t *testing.T) {
 	}
 }
 
+func TestCompressedFiles(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.Mkdir(filepath.Join(dir, "assets"), 0o755))
+	for name, body := range map[string]string{"app.js": "plain", "app.js.br": "brotli", "app.js.gz": "gzip", "font.woff2": "font"} {
+		must(t, os.WriteFile(filepath.Join(dir, "assets", name), []byte(body), 0o644))
+	}
+	e := start(t, func(c *Config) { c.WebDir = dir })
+	for _, try := range []struct{ file, accept, encoding, body string }{
+		{"app.js", "gzip, deflate, br", "br", "brotli"},
+		{"app.js", "gzip", "gzip", "gzip"},
+		{"app.js", "identity", "", "plain"},
+		{"font.woff2", "gzip, br", "", "font"},
+	} {
+		req, _ := http.NewRequest("GET", e.url+"/assets/"+try.file, nil)
+		req.Header.Set("Accept-Encoding", try.accept)
+		res, err := http.DefaultClient.Do(req)
+		must(t, err)
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if string(body) != try.body || res.Header.Get("Content-Encoding") != try.encoding {
+			t.Errorf("%s for %q: got %q as %q", try.file, try.accept, body, res.Header.Get("Content-Encoding"))
+		}
+		if try.file == "app.js" && !strings.Contains(res.Header.Get("Content-Type"), "javascript") {
+			t.Errorf("wrong type %q", res.Header.Get("Content-Type"))
+		}
+	}
+}
+
 func TestPublicPages(t *testing.T) {
 	e := start(t, func(c *Config) { c.Operator, c.Contact = "Ana <b>", "hi@example.com" })
 	for _, path := range []string{"/about", "/privacy", "/terms"} {

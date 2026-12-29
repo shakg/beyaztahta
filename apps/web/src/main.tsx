@@ -1,5 +1,4 @@
-import "@fontsource/caveat-brush/latin.css";
-import "@fontsource/caveat-brush/latin-ext.css";
+import "./fonts/caveat-brush.css";
 import "@fontsource-variable/instrument-sans";
 import "./styles.css";
 
