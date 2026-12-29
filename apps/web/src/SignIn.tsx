@@ -62,7 +62,7 @@ export function SignIn(p: { session: Session }) {
               <path className="drawn blue" pathLength={1} d={stroke("whiteb", "h", 96, 330, 470, 9)} />
             </svg>
             <div className="block" style={{ left: 96, top: 390, width: 1300 }}>
-              <Writing text={"One board for the team.\nWhen it’s full, erase something."} color="blue" size={74} seed="tag" />
+              <Writing text={"A whiteboard like the real one.\nWhen it’s full, erase something."} color="blue" size={74} seed="tag" />
             </div>
           </>
         }
