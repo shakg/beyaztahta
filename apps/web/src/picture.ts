@@ -1,5 +1,5 @@
-import latin from "@fontsource/caveat-brush/files/caveat-brush-latin-400-normal.woff2?url";
-import latinExt from "@fontsource/caveat-brush/files/caveat-brush-latin-ext-400-normal.woff2?url";
+import latin from "./fonts/caveat-brush-latin.woff2?url";
+import latinExt from "./fonts/caveat-brush-latin-ext.woff2?url";
 import { COLORS, H, W, place, type Doc, type Ink } from "./board";
 import { layout, type Block } from "./fit";
 import { drift, stroke, swipe } from "./Ink";

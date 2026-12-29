@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -330,7 +331,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
-		http.ServeFile(w, r, path)
+		serveCompressed(w, r, path)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/assets/") {
@@ -339,6 +340,25 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, filepath.Join(s.cfg.WebDir, "index.html"))
+}
+
+// serveCompressed prefers the .br or .gz copy that the web build puts next to a file.
+func serveCompressed(w http.ResponseWriter, r *http.Request, path string) {
+	accepted := r.Header.Get("Accept-Encoding")
+	for _, c := range []struct{ encoding, ext string }{{"br", ".br"}, {"gzip", ".gz"}} {
+		if _, err := os.Stat(path + c.ext); err != nil {
+			continue
+		}
+		w.Header().Set("Vary", "Accept-Encoding")
+		if !strings.Contains(accepted, c.encoding) || r.Header.Get("Range") != "" {
+			continue
+		}
+		w.Header().Set("Content-Type", mime.TypeByExtension(filepath.Ext(path)))
+		w.Header().Set("Content-Encoding", c.encoding)
+		path += c.ext
+		break
+	}
+	http.ServeFile(w, r, path)
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

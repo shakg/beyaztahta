@@ -61,8 +61,21 @@ button {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
 }
+/* Never put a filter on the board or its parents: the browser would redraw all of
+   it on every keystroke. Hence box shadows, on layers behind the frame and tray. */
 .mount {
-  filter: drop-shadow(0 2px 2px #1b2a2c40) drop-shadow(0 16px 18px #1b2a2c4d);
+  isolation: isolate;
+}
+.frame::before,
+.tray::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow:
+    0 2px 4px #1b2a2c40,
+    0 16px 36px #1b2a2c4d;
 }
 
 /* Frame */
