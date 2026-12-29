@@ -528,6 +528,117 @@ button {
   pointer-events: none;
 }
 
+/* Stickers and post-its */
+
+.picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.stuck {
+  position: absolute;
+  animation: stick 0.16s ease-out;
+}
+@keyframes stick {
+  from {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+.thing {
+  position: absolute;
+  touch-action: pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.thing.open {
+  cursor: grab;
+}
+.thing.open:hover,
+.thing.picked {
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px #1b6fd080;
+}
+.thing.open.lifted {
+  cursor: grabbing;
+}
+.overlay .thing.fixed {
+  pointer-events: none;
+}
+.thing .writer {
+  right: 0;
+  bottom: -14px;
+  white-space: nowrap;
+}
+.zoomed {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200px;
+  height: 200px;
+  transform-origin: 0 0;
+}
+.stamp {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 200;
+  cursor: copy;
+  touch-action: manipulation;
+}
+.held {
+  position: absolute;
+  opacity: 0.75;
+  pointer-events: none;
+}
+.looks {
+  display: grid;
+  grid-template-columns: repeat(4, 56px);
+  justify-content: center;
+  gap: 4px;
+  padding: 5px;
+}
+.looks + .looks {
+  border-top: 1px solid #ffffff2e;
+}
+.menu .looks button {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+}
+.looks .picture {
+  inset: 8px;
+  width: 40px;
+  height: 40px;
+}
+.pad {
+  position: relative;
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  transition: transform 0.16s ease-out;
+}
+.pad .picture {
+  inset: 3px auto auto 3px;
+  width: 29px;
+  height: 29px;
+}
+.pad .picture + .picture {
+  inset: 14px auto auto 17px;
+  width: 21px;
+  height: 21px;
+}
+.pad:hover,
+.pad[aria-pressed="true"] {
+  transform: translateY(-3px);
+}
+
 /* Tray */
 
 .tray {
@@ -680,23 +791,33 @@ button {
   gap: 4px;
 }
 .compact .marker {
-  width: 42px;
+  width: 36px;
 }
 .compact .marker .cap {
-  width: 15px;
+  width: 13px;
 }
 .compact .marker[aria-pressed="true"] .tip {
   margin-left: 6px;
 }
 .compact .eraser {
-  width: 42px;
+  width: 36px;
 }
 .compact .eraser i {
-  width: 36px;
+  width: 34px;
 }
 .compact .magnet:nth-child(n + 3),
 .compact .more {
   display: none;
+}
+@media (max-width: 389px) {
+  .compact .magnet:nth-child(n + 2) {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .compact .magnet {
+    display: none;
+  }
 }
 .compact .notice {
   bottom: calc(12px + env(safe-area-inset-bottom));

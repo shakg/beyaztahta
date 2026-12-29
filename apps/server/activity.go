@@ -16,13 +16,13 @@ const (
 	typingPause  = 5 * time.Minute // writing on after this long is a new entry
 )
 
-// Entry is one thing a person did to the writing on a board. Changes to the
-// lines alone aren't logged.
+// Entry is one thing a person did to the writing, stickers or post-its on a
+// board. Changes to the lines alone and moving things aren't logged.
 type Entry struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	At     int64  `json:"at"`   // Unix milliseconds
-	Kind   string `json:"kind"` // write, eraseCell, deleteCell, wipe or undo
+	Kind   string `json:"kind"` // write, stick, peel, eraseCell, deleteCell, wipe or undo
 	Before string `json:"before"`
 	After  string `json:"after"`
 
@@ -67,8 +67,19 @@ func (d *Doc) affected(op Op) string {
 		if n, _ := d.find(op.ID); n != nil {
 			return n.written()
 		}
+	case "peel":
+		if i := d.item(op.ID); i != nil {
+			return i.written()
+		}
 	case "wipe":
-		return d.Root.written()
+		var all []string
+		if text := d.Root.written(); text != "" {
+			all = append(all, text)
+		}
+		for _, i := range d.Items {
+			all = append(all, i.written())
+		}
+		return strings.Join(all, "\n\n")
 	}
 	return ""
 }

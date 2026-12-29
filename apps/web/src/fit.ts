@@ -1,9 +1,11 @@
 import type { Cell, Field, Rect } from "./board";
+import { NOTE } from "./items";
 
 // People write smaller as a space fills up. These are the sizes they go through;
 // past the last one, the space is full.
 const TEXT_SIZES = [54, 46, 40, 34, 29, 25];
 const TITLE_SIZES = [68, 58, 48, 40, 34, 28];
+const NOTE_SIZES = [44, 38, 33, 29, 25, 22, 19];
 const PAD_X = 18;
 const PAD_Y = 12;
 
@@ -108,4 +110,12 @@ export function inkAt(cell: Cell, r: Rect, x: number, y: number): Field | undefi
   const on =
     x >= left && x <= left + Math.min(w, measure(text, size, null)) && y >= top && y <= top + measure(text, size, w);
   return on ? "text" : undefined;
+}
+
+/** Lays out a post-it. The block is relative to the post-it. */
+export function layoutNote(text: string): Block & { fits: boolean } {
+  const w = NOTE - 28;
+  const h = NOTE - 26;
+  const size = NOTE_SIZES.find((s) => measure(text, s, w) <= h);
+  return { x: 14, y: 12, w, h, size: size ?? NOTE_SIZES[NOTE_SIZES.length - 1], fits: size !== undefined };
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { replace, reuse, withInk, type Color, type Dir, type Doc, type Field, type Ink, type Side } from "./board";
+import { within, type Item, type Look } from "./items";
 import { firstBoard } from "./start";
 
 export type Role = "owner" | "editor" | "viewer";
@@ -16,7 +17,9 @@ export type Op =
   | { t: "write"; id: string; field: Field; text: string; color: Color }
   | { t: "move"; id: string; pos: number }
   | { t: "place"; id: string; to: string; side: Side }
-  | { t: "eraseLine" | "eraseCell" | "deleteCell"; id: string }
+  | ({ t: "stick"; id: string; x: number; y: number } & Look)
+  | { t: "shift"; id: string; x: number; y: number }
+  | { t: "eraseLine" | "eraseCell" | "deleteCell" | "peel"; id: string }
   | { t: "wipe" | "undo" };
 
 export interface Refusal {
@@ -45,7 +48,15 @@ const NO_ACCESS = 4403;
 const write = (d: Doc, id: string, field: Field, ink?: Ink): Doc => ({
   ...d,
   root: replace(d.root, id, (n) => (n.dir ? n : withInk(n, field, ink))),
+  items: d.items?.some((i) => i.id === id)
+    ? d.items.map((i) => (i.id === id ? { ...i, text: ink?.text.trim() ? ink : undefined } : i))
+    : d.items,
 });
+
+const shift = (d: Doc, id: string, x: number, y: number): Doc => {
+  const item = d.items?.find((i) => i.id === id);
+  return item ? { ...d, items: [...d.items!.filter((i) => i !== item), { ...item, ...within(item.kind, x, y) }] } : d;
+};
 
 /** Keeps one board in step with the server, reconnecting whenever the line drops. */
 export function useLive(boardId: string, handlers: Handlers) {
@@ -153,6 +164,11 @@ export function useLive(boardId: string, handlers: Handlers) {
     if (op.t === "write") {
       // Show our own ink without waiting for the round trip.
       setDoc((d) => d && write(d, op.id, op.field, { text: op.text, color: op.color }));
+    } else if (op.t === "stick") {
+      const { t, ...item } = op;
+      setDoc((d) => d && { ...d, items: [...(d.items ?? []), item as Item] });
+    } else if (op.t === "shift") {
+      setDoc((d) => d && shift(d, op.id, op.x, op.y));
     } else if (op.t === "move") {
       setDoc((d) => d && { ...d, root: replace(d.root, op.id, (n) => (n.dir ? { ...n, pos: op.pos } : n)) });
     }

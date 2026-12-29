@@ -76,9 +76,11 @@ docker compose exec whiteb /whiteb delete-user someone@example.com
 - Drag a space, by its corner grip or any empty part, onto the side of another space to move it there. Drop it in the middle to swap the two.
 - Drag a line to resize the spaces beside it. Click it to erase it and join the two sides.
 - Deleting a row, a column or a line asks first, and can be undone right after.
-- The tray holds the markers, the eraser (wipes the board) and settings, where you share the board.
+- The tray holds the markers, the stickers and post-its, the eraser (wipes the board) and settings, where you share the board.
+- Pick a sticker from the tray and click the board to stamp it, as often as you like. Escape or Done puts it down. A post-it goes on once and opens for writing. "Add sticker or post-it" in the right-click menu puts one right there.
+- Drag stickers and post-its to move them. Click a post-it to write on it. Right-click, or press and hold on a phone, to remove one. They stay where they are when lines move. A board holds up to 100.
 - Settings has a sidebar with two groups: this board (sharing, activity, rename or delete, export) and you (all boards, account). On phones the groups fill the screen and open one at a time.
-- Activity shows a board's owner who wrote, changed or erased what in the last 30 days, including the erased writing. Changes to the lines alone aren't logged.
+- Activity shows a board's owner who wrote, changed or erased what in the last 30 days, including the erased writing. Adding and removing stickers and post-its is logged too. Changes to the lines alone and moving things aren't.
 - Export saves the board as PNG, SVG or JSON. All boards imports a JSON export as a new board.
 - Everyone starts with one empty board and can have up to 50. Each is private until its owner shares it. People you add see it live, and can write or only view.
 - All boards lists your boards and the ones shared with you. Pick one to switch. Signing in opens the board you used last.

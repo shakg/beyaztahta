@@ -1,6 +1,7 @@
 import { COLORS, type Color, type Field } from "./board";
 import { GearIcon } from "./icons";
 import type { Person } from "./live";
+import { Picture } from "./Sticky";
 
 const MAGNETS = ["#d8a21b", "#2f6fb5", "#b8433f", "#3f8558", "#6d5a9c"];
 
@@ -25,9 +26,12 @@ interface Props {
   color: Color;
   people: Person[];
   self?: string;
-  /** On phones, while writing: choose the title or the text, and finish. */
-  writing?: { field: Field; onField(f: Field): void; onDone(): void };
+  /** On phones, while writing: choose the title or the text, and finish. Post-its have no title, so no field. */
+  writing?: { field?: Field; onField(f: Field): void; onDone(): void };
   onColor(c: Color): void;
+  /** Something from the sheet of stickers is in hand. */
+  holding: boolean;
+  onStickers(x: number, y: number): void;
   onWipe(): void;
   onSettings(): void;
 }
@@ -57,9 +61,24 @@ export function Tray(p: Props) {
             </button>
           ))}
           {!p.writing && (
-            <button className="eraser" aria-label="Wipe the board" title="Wipe the board" onClick={p.onWipe}>
-              <i />
-            </button>
+            <>
+              <button
+                className="pad"
+                aria-label="Stickers and post-its"
+                title="Stickers and post-its"
+                aria-pressed={p.holding}
+                onClick={(e) => {
+                  const box = e.currentTarget.getBoundingClientRect();
+                  p.onStickers(box.left, box.top);
+                }}
+              >
+                <Picture kind="note" paper="yellow" />
+                <Picture kind="star" />
+              </button>
+              <button className="eraser" aria-label="Wipe the board" title="Wipe the board" onClick={p.onWipe}>
+                <i />
+              </button>
+            </>
           )}
         </div>
       ) : (
@@ -74,18 +93,20 @@ export function Tray(p: Props) {
 function WritingButtons(p: NonNullable<Props["writing"]>) {
   return (
     <div className="writingbar">
-      <div className="fields" role="group" aria-label="What to write">
-        {(["title", "text"] as const).map((f) => (
-          <button
-            key={f}
-            aria-pressed={p.field === f}
-            onMouseDown={keepFocus}
-            onClick={() => p.field !== f && p.onField(f)}
-          >
-            {f === "title" ? "Title" : "Text"}
-          </button>
-        ))}
-      </div>
+      {p.field && (
+        <div className="fields" role="group" aria-label="What to write">
+          {(["title", "text"] as const).map((f) => (
+            <button
+              key={f}
+              aria-pressed={p.field === f}
+              onMouseDown={keepFocus}
+              onClick={() => p.field !== f && p.onField(f)}
+            >
+              {f === "title" ? "Title" : "Text"}
+            </button>
+          ))}
+        </div>
+      )}
       <button className="primary" onMouseDown={keepFocus} onClick={p.onDone}>
         Done
       </button>

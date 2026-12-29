@@ -1,6 +1,8 @@
 // The shape of a board. Units are millimetres of a real 200 x 100 cm whiteboard.
 // The limits mirror apps/server/doc.go.
 
+import { reuseItems, type Item } from "./items";
+
 export const W = 2000;
 export const H = 1000;
 export const MIN_W = 220;
@@ -46,6 +48,8 @@ export type Node = Cell | Line;
 export interface Doc {
   root: Node;
   smudges: (Rect & { color: Color })[];
+  /** Post-its and stickers. The last one lies on top. */
+  items?: Item[];
 }
 
 export interface Placed {
@@ -107,7 +111,7 @@ function reuseNode(old: Node, next: Node): Node {
 export function reuse(old: Doc | undefined, next: Doc): Doc {
   if (!old) return next;
   const smudges = JSON.stringify(old.smudges) === JSON.stringify(next.smudges) ? old.smudges : next.smudges;
-  return { root: reuseNode(old.root, next.root), smudges };
+  return { root: reuseNode(old.root, next.root), smudges, items: reuseItems(old.items, next.items) };
 }
 
 export function canSplit(r: Rect, dir: Dir): boolean {

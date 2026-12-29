@@ -66,6 +66,11 @@ func (s *Server) getAuthors(w http.ResponseWriter, _ *http.Request, b *Board) {
 			}
 		}
 	})
+	for _, i := range doc.Items {
+		if i.Text != nil {
+			ids = addAuthors(ids, i.Text.By...)
+		}
+	}
 	names, err := s.store.names(ids)
 	if err != nil {
 		serverError(w, err)

@@ -220,6 +220,7 @@ func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name  string
 		Board *Node // an exported board to start from
+		Items []*Item
 	}
 	if !readJSONUpTo(256<<10, w, r, &in) {
 		return
@@ -230,7 +231,7 @@ func (s *Server) postBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	doc := newDoc()
 	if in.Board != nil {
-		if doc, err = importDoc(in.Board); err != nil {
+		if doc, err = importDoc(in.Board, in.Items); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
