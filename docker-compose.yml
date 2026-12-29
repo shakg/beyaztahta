@@ -1,0 +1,16 @@
+services:
+  whiteb:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-8080}:8080"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      DEV_LOGIN: ${DEV_LOGIN:-false}
+    volumes:
+      - data:/data
+
+volumes:
+  data:

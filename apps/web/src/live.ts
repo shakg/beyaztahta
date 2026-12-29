@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { replace, withInk, type Color, type Dir, type Doc, type Field } from "./board";
+
+export type Role = "owner" | "editor" | "viewer";
+
+export interface Person {
+  conn: string;
+  name: string;
+  writing: string;
+}
+
+export type Op =
+  | { t: "focus"; id: string }
+  | { t: "split"; id: string; dir: Dir; color: Color }
+  | { t: "write"; id: string; field: Field; text: string; color: Color }
+  | { t: "move"; id: string; pos: number }
+  | { t: "eraseLine" | "eraseCell"; id: string }
+  | { t: "wipe" | "undo" };
+
+export interface Refusal {
+  op: string;
+  id: string;
+  message: string;
+}
+
+type Message =
+  | { t: "hello"; conn: string; role: Role; name: string }
+  | { t: "state"; doc: Doc }
+  | { t: "people"; people: Person[] }
+  | { t: "erased" }
+  | ({ t: "refused" } & Refusal);
+
+interface Handlers {
+  onRefused(r: Refusal): void;
+  onErased(): void;
+  /** Runs each time the connection is up, the first time and after a drop. */
+  onOpen(): void;
+}
+
+const NO_ACCESS = 4403;
+
+/** Keeps one board in step with the server, reconnecting whenever the line drops. */
+export function useLive(boardId: string, handlers: Handlers) {
+  const [doc, setDoc] = useState<Doc>();
+  const [me, setMe] = useState<{ conn: string; role: Role; name: string }>();
+  const [people, setPeople] = useState<Person[]>([]);
+  const [status, setStatus] = useState<"connecting" | "open" | "denied">("connecting");
+  const socket = useRef<WebSocket>(undefined);
+  const saved = useRef<Doc>(undefined);
+  const on = useRef(handlers);
+  on.current = handlers;
+
+  useEffect(() => {
+    let stopped = false;
+    let timer = 0;
+    let wait = 500;
+
+    const connect = () => {
+      const url = new URL(`/api/boards/${boardId}/live`, location.href);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(url);
+      socket.current = ws;
+
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data) as Message;
+        switch (m.t) {
+          case "hello":
+            wait = 500;
+            setMe(m);
+            setStatus((was) => {
+              if (was !== "open") queueMicrotask(() => on.current.onOpen());
+              return "open";
+            });
+            break;
+          case "state":
+            saved.current = m.doc;
+            setDoc(m.doc);
+            break;
+          case "people":
+            setPeople(m.people);
+            break;
+          case "erased":
+            on.current.onErased();
+            break;
+          case "refused":
+            setDoc(saved.current); // drop what we assumed would work
+            on.current.onRefused(m);
+        }
+      };
+      ws.onclose = async (e) => {
+        if (stopped) return;
+        socket.current = undefined;
+        setPeople([]);
+        if (e.code === NO_ACCESS) {
+          setStatus("denied");
+          return;
+        }
+        setStatus("connecting");
+        // A signed-out browser gets no close code, so ask.
+        const res = await fetch(`/api/boards/${boardId}`).catch(() => undefined);
+        if (stopped) return;
+        if (res?.status === 401) {
+          location.reload();
+          return;
+        }
+        timer = window.setTimeout(connect, wait);
+        wait = Math.min(wait * 2, 8000);
+      };
+    };
+    connect();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      socket.current?.close();
+    };
+  }, [boardId]);
+
+  const send = useCallback((op: Op) => {
+    if (socket.current?.readyState !== WebSocket.OPEN) return;
+    socket.current.send(JSON.stringify(op));
+    if (op.t === "write") {
+      // Show our own ink without waiting for the round trip.
+      setDoc((d) =>
+        d && {
+          ...d,
+          root: replace(d.root, op.id, (n) => (n.dir ? n : withInk(n, op.field, { text: op.text, color: op.color }))),
+        },
+      );
+    } else if (op.t === "move") {
+      setDoc((d) => d && { ...d, root: replace(d.root, op.id, (n) => (n.dir ? { ...n, pos: op.pos } : n)) });
+    }
+  }, []);
+
+  return { doc, me, people, status, send };
+}

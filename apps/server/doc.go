@@ -1,0 +1,336 @@
+package main
+
+import (
+	"errors"
+	"math"
+	"strings"
+	"unicode/utf8"
+)
+
+// The board is 2000 x 1000 units: one unit is one millimetre of a real
+// 200 x 100 cm whiteboard. Every client lays text out in these units and then
+// scales the result, so the board looks the same on every screen.
+// apps/web/src/board.ts mirrors these limits.
+const (
+	boardW   = 2000.0
+	boardH   = 1000.0
+	minCellW = 220.0
+	minCellH = 140.0
+
+	maxTitle   = 60
+	maxText    = 1500
+	maxSmudges = 8
+)
+
+// opError is a refusal whose text is shown to the person as is.
+type opError string
+
+func (e opError) Error() string { return string(e) }
+
+const (
+	errGone     = opError("Someone just erased that.")
+	errNoRoom   = opError("There is no room for another line here.")
+	errTooLong  = opError("This space is full. Erase something first.")
+	errCantJoin = opError("Erase the lines or text next to it first.")
+)
+
+var errBadOp = errors.New("malformed operation")
+
+type Ink struct {
+	Text  string `json:"text"`
+	Color string `json:"color"`
+}
+
+// Node is a cell (Dir == "") or a line that splits its area in two.
+// Pos is absolute, so erasing or moving one line never shifts the others.
+type Node struct {
+	ID string `json:"id"`
+
+	Title *Ink `json:"title,omitempty"`
+	Text  *Ink `json:"text,omitempty"`
+
+	Dir   string  `json:"dir,omitempty"` // "v": top to bottom, "h": left to right
+	Pos   float64 `json:"pos,omitempty"`
+	Color string  `json:"color,omitempty"`
+	A     *Node   `json:"a,omitempty"`
+	B     *Node   `json:"b,omitempty"`
+}
+
+type Rect struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+// Smudge marks where ink was erased. It never holds the erased text.
+type Smudge struct {
+	Rect
+	Color string `json:"color"`
+}
+
+type Doc struct {
+	Root    *Node    `json:"root"`
+	Smudges []Smudge `json:"smudges"`
+}
+
+func newDoc() *Doc {
+	return &Doc{Root: &Node{ID: randomID(6)}, Smudges: []Smudge{}}
+}
+
+func (n *Node) leaf() bool  { return n.Dir == "" }
+func (n *Node) empty() bool { return n.leaf() && n.Title == nil && n.Text == nil }
+
+func (n *Node) cells(fn func(*Node)) {
+	if n.leaf() {
+		fn(n)
+		return
+	}
+	n.A.cells(fn)
+	n.B.cells(fn)
+}
+
+func (n *Node) areas(r Rect) (Rect, Rect) {
+	a, b := r, r
+	if n.Dir == "v" {
+		a.W = n.Pos - r.X
+		b.X, b.W = n.Pos, r.X+r.W-n.Pos
+	} else {
+		a.H = n.Pos - r.Y
+		b.Y, b.H = n.Pos, r.Y+r.H-n.Pos
+	}
+	return a, b
+}
+
+func (d *Doc) find(id string) (*Node, Rect) {
+	return find(d.Root, Rect{0, 0, boardW, boardH}, id)
+}
+
+func find(n *Node, r Rect, id string) (*Node, Rect) {
+	if n.ID == id {
+		return n, r
+	}
+	if n.leaf() {
+		return nil, r
+	}
+	ra, rb := n.areas(r)
+	if m, mr := find(n.A, ra, id); m != nil {
+		return m, mr
+	}
+	return find(n.B, rb, id)
+}
+
+func (d *Doc) cell(id string) (*Node, Rect, error) {
+	n, r := d.find(id)
+	if n == nil || !n.leaf() {
+		return nil, r, errGone
+	}
+	return n, r, nil
+}
+
+func (d *Doc) line(id string) (*Node, Rect, error) {
+	n, r := d.find(id)
+	if n == nil || n.leaf() {
+		return nil, r, errGone
+	}
+	return n, r, nil
+}
+
+func validColor(c string) bool {
+	switch c {
+	case "black", "blue", "red", "green":
+		return true
+	}
+	return false
+}
+
+func (d *Doc) split(id, dir, color string) error {
+	if (dir != "v" && dir != "h") || !validColor(color) {
+		return errBadOp
+	}
+	n, r, err := d.cell(id)
+	if err != nil {
+		return err
+	}
+	pos := math.Round(r.X + r.W/2)
+	if dir == "h" {
+		pos = math.Round(r.Y + r.H/2)
+	}
+	if (dir == "v" && r.W < 2*minCellW) || (dir == "h" && r.H < 2*minCellH) {
+		return errNoRoom
+	}
+	old := *n // keeps its id, so whoever refers to the cell still finds it
+	*n = Node{ID: randomID(6), Dir: dir, Pos: pos, Color: color, A: &old, B: &Node{ID: randomID(6)}}
+	return nil
+}
+
+func (d *Doc) write(id, field, text, color string) error {
+	if !validColor(color) || !utf8.ValidString(text) {
+		return errBadOp
+	}
+	n, _, err := d.cell(id)
+	if err != nil {
+		return err
+	}
+	slot, limit := &n.Text, maxText
+	switch field {
+	case "text":
+	case "title":
+		slot, limit = &n.Title, maxTitle
+		text = strings.ReplaceAll(text, "\n", " ")
+	default:
+		return errBadOp
+	}
+	if utf8.RuneCountInString(text) > limit {
+		return errTooLong
+	}
+	if strings.TrimSpace(text) == "" {
+		*slot = nil
+		return nil
+	}
+	*slot = &Ink{Text: text, Color: color}
+	return nil
+}
+
+func (d *Doc) move(id string, pos float64) error {
+	n, r, err := d.line(id)
+	if err != nil {
+		return err
+	}
+	if math.IsNaN(pos) || math.IsInf(pos, 0) {
+		return errBadOp
+	}
+	lo, hi, gap := r.X, r.X+r.W, minCellW
+	if n.Dir == "h" {
+		lo, hi, gap = r.Y, r.Y+r.H, minCellH
+	}
+	lo = math.Max(lo, extreme(n.A, n.Dir, lo, math.Max)) + gap
+	hi = math.Min(hi, extreme(n.B, n.Dir, hi, math.Min)) - gap
+	n.Pos = math.Round(math.Min(math.Max(pos, lo), hi))
+	return nil
+}
+
+// extreme returns the outermost position among the lines in n that run in dir.
+func extreme(n *Node, dir string, acc float64, pick func(a, b float64) float64) float64 {
+	if n.leaf() {
+		return acc
+	}
+	if n.Dir == dir {
+		acc = pick(acc, n.Pos)
+	}
+	return extreme(n.B, dir, extreme(n.A, dir, acc, pick), pick)
+}
+
+func (d *Doc) eraseLine(id string) error {
+	n, r, err := d.line(id)
+	if err != nil {
+		return err
+	}
+	dir, pos, color := n.Dir, n.Pos, n.Color
+	merged, err := join(n.A, n.B, dir)
+	if err != nil {
+		return err
+	}
+	*n = *merged
+	s := Rect{pos - 12, r.Y, 24, r.H}
+	if dir == "h" {
+		s = Rect{r.X, pos - 12, r.W, 24}
+	}
+	d.smudge(s, color)
+	return nil
+}
+
+// join merges the two sides of an erased line. It changes nothing on failure.
+func join(a, b *Node, dir string) (*Node, error) {
+	switch {
+	case a.empty():
+		return b, nil
+	case b.empty():
+		return a, nil
+	case a.leaf() && b.leaf():
+		m := &Node{ID: a.ID, Title: a.Title}
+		parts, color := []string{}, ""
+		add := func(i *Ink) {
+			if i == nil {
+				return
+			}
+			parts = append(parts, i.Text)
+			if color == "" {
+				color = i.Color
+			}
+		}
+		add(a.Text)
+		if m.Title == nil {
+			m.Title = b.Title
+		} else {
+			add(b.Title)
+		}
+		add(b.Text)
+		if text := strings.Join(parts, "\n"); text != "" {
+			if utf8.RuneCountInString(text) > maxText {
+				return nil, errTooLong
+			}
+			m.Text = &Ink{Text: text, Color: color}
+		}
+		return m, nil
+	case a.Dir == dir:
+		m, err := join(a.B, b, dir)
+		if err != nil {
+			return nil, err
+		}
+		a.B = m
+		return a, nil
+	case b.Dir == dir:
+		m, err := join(a, b.A, dir)
+		if err != nil {
+			return nil, err
+		}
+		b.A = m
+		return b, nil
+	}
+	return nil, errCantJoin
+}
+
+func (d *Doc) eraseCell(id string) error {
+	n, r, err := d.cell(id)
+	if err != nil {
+		return err
+	}
+	d.smudgeCell(n, r)
+	n.Title, n.Text = nil, nil
+	return nil
+}
+
+func (d *Doc) wipe() {
+	d.eachCell(d.Root, Rect{0, 0, boardW, boardH})
+	d.Root = &Node{ID: randomID(6)}
+}
+
+func (d *Doc) eachCell(n *Node, r Rect) {
+	if n.leaf() {
+		d.smudgeCell(n, r)
+		return
+	}
+	ra, rb := n.areas(r)
+	d.eachCell(n.A, ra)
+	d.eachCell(n.B, rb)
+}
+
+func (d *Doc) smudgeCell(n *Node, r Rect) {
+	if n.empty() {
+		return
+	}
+	ink, lines := n.Title, 1.0
+	if n.Text != nil {
+		ink = n.Text
+		lines += math.Ceil(float64(utf8.RuneCountInString(ink.Text))*22/r.W) + float64(strings.Count(ink.Text, "\n"))
+	}
+	d.smudge(Rect{r.X + 20, r.Y + 20, r.W * 0.75, math.Min(r.H-40, lines*70)}, ink.Color)
+}
+
+func (d *Doc) smudge(r Rect, color string) {
+	d.Smudges = append(d.Smudges, Smudge{r, color})
+	if extra := len(d.Smudges) - maxSmudges; extra > 0 {
+		d.Smudges = d.Smudges[extra:]
+	}
+}
