@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { replace, reuse, withInk, type Color, type Dir, type Doc, type Field, type Ink, type Side } from "./board";
+import { replace, reuse, withInk, type Color, type Dir, type Doc, type Field, type Ink, type Side, type Style } from "./board";
 import { within, type Item, type Look } from "./items";
 import { firstBoard } from "./start";
 
@@ -15,6 +15,7 @@ export type Op =
   | { t: "focus"; id: string }
   | { t: "split"; id: string; dir: Dir; color: Color }
   | { t: "write"; id: string; field: Field; text: string; color: Color }
+  | { t: "style"; id: string; style: Style } // no id: every space
   | { t: "move"; id: string; pos: number }
   | { t: "place"; id: string; to: string; side: Side }
   | ({ t: "stick"; id: string; x: number; y: number } & Look)
@@ -169,6 +170,8 @@ export function useLive(boardId: string, handlers: Handlers) {
       setDoc((d) => d && { ...d, items: [...(d.items ?? []), item as Item] });
     } else if (op.t === "shift") {
       setDoc((d) => d && shift(d, op.id, op.x, op.y));
+    } else if (op.t === "style" && op.id) {
+      setDoc((d) => d && { ...d, root: replace(d.root, op.id, (n) => (n.dir ? n : { ...n, style: op.style })) });
     } else if (op.t === "move") {
       setDoc((d) => d && { ...d, root: replace(d.root, op.id, (n) => (n.dir ? { ...n, pos: op.pos } : n)) });
     }

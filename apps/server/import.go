@@ -42,6 +42,10 @@ func imported(in *Node, r Rect) (*Node, error) {
 		if n.Title != nil {
 			n.Title.Text = strings.ReplaceAll(n.Title.Text, "\n", " ")
 		}
+		if !in.Style.valid() {
+			return nil, errBadFile
+		}
+		n.Style = in.Style.copy()
 		n.Text, err = importedInk(in.Text, maxText)
 		return n, err
 	}

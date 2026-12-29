@@ -1,10 +1,20 @@
-import type { Cell, Field, Rect } from "./board";
+import type { Cell, Field, Rect, Size, Style } from "./board";
 import { NOTE } from "./items";
 
-// People write smaller as a space fills up. These are the sizes they go through;
-// past the last one, the space is full.
-const TEXT_SIZES = [54, 46, 40, 34, 29, 25];
-const TITLE_SIZES = [68, 58, 48, 40, 34, 28];
+// People write smaller as a space fills up. These are the sizes they go through,
+// from the one chosen for the space. Past the last one, the space is full.
+const STEPS: Record<Field, number[]> = {
+  title: [100, 84, 68, 58, 48, 40, 34, 28, 24, 20],
+  text: [80, 66, 54, 46, 40, 34, 29, 25, 22, 19],
+};
+/** The size that writing starts at. */
+export const SIZES: Record<Field, Record<Size, number>> = {
+  title: { s: 34, m: 48, l: 68, xl: 100 },
+  text: { s: 25, m: 40, l: 54, xl: 80 },
+};
+// Nobody can write this small, but a space can end up with more than it holds, such
+// as when a line between two full ones is erased. It still has to stay inside.
+const TINY = [16, 13, 10, 8, 6];
 const NOTE_SIZES = [44, 38, 33, 29, 25, 22, 19];
 const PAD_X = 18;
 const PAD_Y = 12;
@@ -35,6 +45,7 @@ function rule(size: number, width: number | null): HTMLDivElement {
   ruler.style.fontSize = `${size}px`;
   ruler.style.width = width === null ? "max-content" : `${width}px`;
   ruler.style.whiteSpace = width === null ? "pre" : "pre-wrap";
+  ruler.style.textAlign = "";
   return ruler;
 }
 
@@ -53,7 +64,9 @@ function measure(text: string, size: number, width: number | null): number {
 
 /** Where the caret stands in a block of writing, in board units. */
 export function caretAt(text: string, pos: number, block: Block, singleLine: boolean): Rect {
-  const ruler = rule(block.size, singleLine ? null : block.w);
+  const ruler = rule(block.size, block.w);
+  if (singleLine) ruler.style.whiteSpace = "pre";
+  ruler.style.textAlign = block.align ?? "";
   const mark = document.createElement("span");
   ruler.replaceChildren(text.slice(0, pos), mark, `${text.slice(pos)}\u200b`);
   const at = { x: block.x + mark.offsetLeft, y: block.y + mark.offsetTop };
@@ -62,53 +75,87 @@ export function caretAt(text: string, pos: number, block: Block, singleLine: boo
 
 export interface Block extends Rect {
   size: number;
+  align?: Style["align"];
 }
 export interface Layout {
   title: Block;
   text: Block;
-  underline: number;
+  /** The line under the title, from the left of its block. */
+  underline: { x: number; w: number };
+  /** Whether it fits at a size that people can write in. */
   fits: boolean;
+  /** Not even the smallest size fits, so the rest has to be cut off. */
+  cut: boolean;
 }
 
-/** Lays out a cell. withTitle keeps room for a title that is still being typed. */
-export function layout(cell: Cell, r: Rect, withTitle = false): Layout {
+/** How far aligned writing starts from the left, given the room beside it. */
+const indent = (spare: number, align: Style["align"]) =>
+  align === "right" ? spare : align === "center" ? spare / 2 : 0;
+
+const titleHeight = (size: number) => (size ? Math.ceil(size * 1.16) + 22 : 0);
+
+/** Picks the largest sizes that fit. The text gives way first, then the title. */
+function sizes(cell: Cell, w: number, h: number, room: number, titled: boolean) {
+  const from = (field: Field) => {
+    const start = SIZES[field][cell.style?.[field] ?? "l"];
+    return STEPS[field].filter((s) => s <= start);
+  };
+  const words = cell.title?.text ?? "";
+  const body = cell.text?.text ?? "";
+  const wide = (s: number) => measure(words, s, null) <= w - 8;
+  const high = (title: number) => (s: number) => measure(body, s, w) <= room - titleHeight(title);
+
+  const titles = titled ? from("title").filter((s) => s <= h / 3 && wide(s)) : [0];
+  for (const title of titles) {
+    const text = from("text").find(high(title));
+    if (text) return { title, text, fits: true, cut: false };
+  }
+  const title = titles.at(-1) ?? TINY.find(wide);
+  const least = title ?? TINY[TINY.length - 1];
+  const text = [...from("text"), ...TINY].find(high(least));
+  return { title: least, text: text ?? TINY[TINY.length - 1], fits: false, cut: title === undefined || !text };
+}
+
+/** Lays out a cell. writing is the part being written, which gets room even while it is empty. */
+export function layout(cell: Cell, r: Rect, writing?: Field): Layout {
   const x = r.x + PAD_X;
   const w = r.w - 2 * PAD_X;
+  const room = r.h - 2 * PAD_Y;
+  const { align, valign } = cell.style ?? {};
+  const titled = cell.title !== undefined || writing === "title";
+  const size = sizes(cell, w, r.h, room, titled);
+
   let y = r.y + PAD_Y;
-  let fits = true;
-
-  const title: Block = { x, y, w, h: 0, size: Math.min(TITLE_SIZES[0], r.h / 3) };
-  let underline = 0;
-  if (cell.title || withTitle) {
-    const words = cell.title?.text ?? "";
-    const sizes = TITLE_SIZES.filter((s) => s <= r.h / 3);
-    const size = sizes.find((s) => measure(words, s, null) <= w - 8);
-    fits = size !== undefined;
-    title.size = size ?? TITLE_SIZES[TITLE_SIZES.length - 1];
-    title.h = Math.ceil(title.size * 1.16);
-    underline = words ? Math.min(w, measure(words, title.size, null) + 14) : 0;
-    y += title.h + 22;
+  if (valign) {
+    const body = cell.text || writing === "text" ? measure(cell.text?.text ?? "", size.text, w) : 0;
+    const left = Math.max(0, room - titleHeight(size.title) - body);
+    y += Math.round(valign === "middle" ? left / 2 : left);
   }
-
-  const text: Block = { x, y, w, h: r.y + r.h - y - 12, size: TEXT_SIZES[0] };
-  const body = cell.text?.text ?? "";
-  const size = TEXT_SIZES.find((s) => measure(body, s, w) <= text.h);
-  text.size = size ?? TEXT_SIZES[TEXT_SIZES.length - 1];
-  if (body && size === undefined) fits = false;
-  return { title, text, underline, fits };
+  const top = y + titleHeight(size.title);
+  const line = cell.title ? Math.min(w, measure(cell.title.text, size.title, null) + 14) : 0;
+  return {
+    title: { x, y, w, h: Math.ceil(size.title * 1.16), size: size.title, align },
+    text: { x, y: top, w, h: r.y + r.h - PAD_Y - top, size: size.text, align },
+    underline: { x: indent(w - line, align), w: line },
+    fits: size.fits,
+    cut: size.cut,
+  };
 }
 
 /** Which writing in a cell is at a point on the board, if any. */
 export function inkAt(cell: Cell, r: Rect, x: number, y: number): Field | undefined {
   const l = layout(cell, r);
-  if (cell.title && x >= l.title.x && x <= l.title.x + l.underline && y >= l.title.y && y <= l.title.y + l.title.h) {
+  const title = l.title.x + l.underline.x;
+  if (cell.title && x >= title && x <= title + l.underline.w && y >= l.title.y && y <= l.title.y + l.title.h) {
     return "title";
   }
   if (!cell.text) return undefined;
-  const { x: left, y: top, w, size } = l.text;
+  const { y: top, w, size, align } = l.text;
   const { text } = cell.text;
+  const wide = Math.min(w, measure(text, size, null));
+  const left = l.text.x + indent(w - wide, align);
   const on =
-    x >= left && x <= left + Math.min(w, measure(text, size, null)) && y >= top && y <= top + measure(text, size, w);
+    x >= left && x <= left + wide && y >= top && y <= top + measure(text, size, w);
   return on ? "text" : undefined;
 }
 

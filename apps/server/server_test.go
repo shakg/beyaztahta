@@ -787,3 +787,58 @@ func TestDevLoginOnlyOnLocalhost(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStyle(t *testing.T) {
+	d := newDoc()
+	first := d.Root.ID
+	big := &Style{Title: "xl", Text: "s", Align: "center", VAlign: "bottom"}
+	must(t, d.restyle(first, big))
+	must(t, d.write(first, "text", "hi", "black"))
+	must(t, d.split(first, "v", "blue"))
+	a, b := d.Root.A, d.Root.B
+	if *a.Style != *big || *b.Style != *big || a.Style == b.Style {
+		t.Fatal("both halves should have the look, each its own copy")
+	}
+	must(t, d.restyle(b.ID, &Style{}))
+	if b.Style != nil || *a.Style != *big {
+		t.Fatal("changed the wrong space")
+	}
+	must(t, d.eraseLine(d.Root.ID))
+	if *d.Root.Style != *big {
+		t.Fatal("lost the look with the line")
+	}
+	for _, bad := range []*Style{{Title: "l"}, {Text: "huge"}, {Align: "middle"}, {VAlign: "center"}} {
+		if d.restyle(first, bad) == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+		if _, err := importDoc(&Node{Style: bad}, nil); err == nil {
+			t.Fatalf("imported %+v", bad)
+		}
+	}
+	got, err := importDoc(&Node{Style: big}, nil)
+	must(t, err)
+	if *got.Root.Style != *big {
+		t.Fatal("import lost the look")
+	}
+}
+
+func TestStyleEverySpaceAndUndo(t *testing.T) {
+	e := start(t, nil)
+	ana := e.person(t)
+	a := ana.open(ana.signIn("ana@example.com"))
+	cell := a.next("state").Doc.Root.ID
+	a.send(Op{T: "split", ID: cell, Dir: "v", Color: "red"})
+	a.next("state")
+	a.send(Op{T: "style", ID: cell, Style: &Style{Align: "right"}})
+	if m := a.next("state"); m.Doc.Root.A.Style.Align != "right" || m.Doc.Root.B.Style != nil {
+		t.Fatal("should change one space")
+	}
+	a.send(Op{T: "style", Style: &Style{Text: "s"}})
+	if m := a.next("state"); m.Doc.Root.A.Style.Text != "s" || m.Doc.Root.B.Style.Text != "s" {
+		t.Fatal("should change every space")
+	}
+	a.send(Op{T: "undo"})
+	if m := a.next("state"); m.Doc.Root.A.Style.Align != "right" || m.Doc.Root.B.Style != nil {
+		t.Fatal("undo should bring the old looks back")
+	}
+}
