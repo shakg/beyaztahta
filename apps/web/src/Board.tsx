@@ -29,6 +29,7 @@ import { Frame } from "./Frame";
 import { DeleteIcon, EraseIcon, GripIcon, LineIcon, TitleIcon } from "./icons";
 import { InkFilter, Writing, stroke, swipe } from "./Ink";
 import { useLive, type Op } from "./live";
+import { Composer, Spaces } from "./Phone";
 import { Settings } from "./Settings";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
@@ -455,8 +456,14 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     </>
   );
 
+  // With the keyboard up there may be no room left for both the board and the writing.
+  const cramped = compact && editing !== undefined && area.height < (innerWidth > innerHeight * 1.25 ? 260 : 480);
+
   return (
-    <main className={`app${compact ? " compact" : ""}`} style={{ height: area.height, top: area.top }}>
+    <main
+      className={`app${compact ? " compact" : ""}${compact && editing ? " writing" : ""}${cramped ? " cramped" : ""}`}
+      style={{ height: area.height, top: area.top }}
+    >
       <InkFilter />
       <Frame
         surface={surface}
@@ -481,19 +488,25 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         }
       />
 
-      {compact && canWrite && (
-        <section className="panel" aria-label="Selected space">
-          {editing ? (
-            <>
-              {editor("composer")}
-              <button className="primary" onMouseDown={(e) => e.preventDefault()} onClick={finish}>
-                Done
-              </button>
-            </>
-          ) : (
-            <p className="hint">Tap a space to write. Press and hold it to add a row or column. Drag spaces and lines to move them.</p>
-          )}
-        </section>
+      {compact && view && !editing && (
+        <Spaces
+          cells={view.cells}
+          canWrite={canWrite}
+          onWrite={(cell) => write(cell, "text")}
+          onMenu={(id) => openMenu(id, 0, 0)}
+        />
+      )}
+      {compact && editing && (
+        <Composer
+          field={editing.field}
+          onField={(f) => {
+            const cell = cellAt(editing.id)?.cell;
+            if (cell) write(cell, f);
+          }}
+          onDone={finish}
+        >
+          {editor("composer")}
+        </Composer>
       )}
 
       {moving && (
@@ -506,6 +519,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         <Menu
           x={menu.x}
           y={menu.y - area.top}
+          atBottom={compact}
+          name={menuCell ? (menuCell.cell.title?.text ?? menuCell.cell.text?.text.split("\n")[0] ?? "Empty space") : "Line"}
           items={
             menuCell
               ? items(menuCell)
@@ -594,8 +609,17 @@ interface Item {
   onHover?(on: boolean): void;
 }
 
-function Menu(p: { x: number; y: number; items: Item[]; onClose(): void }) {
+function Menu(p: {
+  x: number;
+  y: number;
+  /** On phones it opens within reach of the thumb, not under the finger. */
+  atBottom: boolean;
+  name: string;
+  items: Item[];
+  onClose(): void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
   const [at, setAt] = useState({ left: p.x, top: p.y });
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -614,10 +638,12 @@ function Menu(p: { x: number; y: number; items: Item[]; onClose(): void }) {
     >
       <div
         ref={ref}
-        className="menu"
+        className={`menu${p.atBottom ? " low" : ""}`}
         role="menu"
+        aria-label={p.name}
+        onPointerDown={() => (pressed.current = true)}
         tabIndex={-1}
-        style={at}
+        style={p.atBottom ? undefined : at}
         onKeyDown={(e) => {
           if (e.key === "Escape" || e.key === "Tab") {
             e.preventDefault();
@@ -631,6 +657,7 @@ function Menu(p: { x: number; y: number; items: Item[]; onClose(): void }) {
           all[now < 0 ? (step > 0 ? 0 : all.length - 1) : (now + step + all.length) % all.length].focus();
         }}
       >
+        {p.atBottom && <p className="menuname">{p.name}</p>}
         {p.items.map((i) => (
           <button
             key={i.label}
@@ -639,7 +666,9 @@ function Menu(p: { x: number; y: number; items: Item[]; onClose(): void }) {
             onPointerLeave={() => i.onHover?.(false)}
             onFocus={() => i.onHover?.(true)}
             onBlur={() => i.onHover?.(false)}
-            onClick={() => {
+            onClick={(e) => {
+              // The finger whose long press opened this menu may lift on top of an item.
+              if (e.detail > 0 && !pressed.current) return;
               p.onClose();
               i.run();
             }}
@@ -705,6 +734,7 @@ function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
         const timer = window.setTimeout(() => {
           held.current = true;
           from.current = undefined;
+          navigator.vibrate?.(12);
           onMenu(x, y);
         }, HOLD);
         hold.current = { timer, x, y };
@@ -829,10 +859,14 @@ function LineHandle(p: {
   const from = useRef<{ at: number; pos: number; moved: boolean }>(undefined);
   const hold = useRef(0);
   useEffect(() => () => clearTimeout(hold.current), []);
-  const grip = p.compact ? 28 : 16;
+  const grip = p.compact ? 40 : 16;
+  // For fingers only the middle of the line can be grabbed, so that taps beside it still write.
+  const length = (v ? rect.h : rect.w) * scale;
+  const reach = p.compact ? Math.min(72, length) : length;
+  const start = (v ? rect.y : rect.x) * scale + (length - reach) / 2;
   const style = v
-    ? { left: line.pos * scale - grip / 2, top: rect.y * scale, width: grip, height: rect.h * scale }
-    : { left: rect.x * scale, top: line.pos * scale - grip / 2, width: rect.w * scale, height: grip };
+    ? { left: line.pos * scale - grip / 2, top: start, width: grip, height: reach }
+    : { left: start, top: line.pos * scale - grip / 2, width: reach, height: grip };
   return (
     <div
       className={`handle ${line.dir}${p.picked ? " picked" : ""}`}

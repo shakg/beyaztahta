@@ -58,6 +58,7 @@ export function useLive(boardId: string, handlers: Handlers) {
     let first = true;
 
     const connect = () => {
+      timer = 0;
       const url = new URL(`/api/boards/${boardId}/live`, location.href);
       if (first) url.search = "opened"; // the server remembers which board was opened last
       first = false;
@@ -112,8 +113,19 @@ export function useLive(boardId: string, handlers: Handlers) {
       };
     };
     connect();
+    // A phone that wakes up shouldn't sit out the rest of the wait.
+    const hurry = () => {
+      if (!timer || document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      wait = 500;
+      connect();
+    };
+    addEventListener("online", hurry);
+    document.addEventListener("visibilitychange", hurry);
     return () => {
       stopped = true;
+      removeEventListener("online", hurry);
+      document.removeEventListener("visibilitychange", hurry);
       clearTimeout(timer);
       socket.current?.close();
     };
