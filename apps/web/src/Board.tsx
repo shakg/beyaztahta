@@ -28,12 +28,13 @@ import {
 import { AuthorLabel, HOVER, WrittenBy, authors } from "./Author";
 import { caretAt, inkAt, layout, layoutNote } from "./fit";
 import { Frame, type Focus } from "./Frame";
-import { DeleteIcon, EraseIcon, GripIcon, LineIcon, PencilIcon, StickerIcon, TitleIcon } from "./icons";
+import { DeleteIcon, EraseIcon, GripIcon, LineIcon, PencilIcon, StickerIcon, TextIcon, TitleIcon } from "./icons";
 import { InkFilter } from "./Ink";
 import { MAX_ITEMS, MAX_NOTE, itemRect, nameOf, newId, sizeOf, within, type Item as Thing, type Look } from "./items";
 import { useLive, type Op } from "./live";
 import { Sheet, Stamp, useEscape } from "./Sticky";
 import { Stroke, Surface } from "./Surface";
+import { TextLook } from "./TextLook";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
 import type { Session, User } from "./api";
@@ -58,7 +59,7 @@ const Settings = lazy(async () => {
 });
 
 /** What to call something that can be undone, when it isn't an erase. */
-const DONE: Record<string, string | undefined> = { place: "Moved.", peel: "Removed." };
+const DONE: Record<string, string | undefined> = { place: "Moved.", peel: "Removed.", style: "Every space looks like this now." };
 
 interface Editing {
   id: string;
@@ -99,6 +100,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const area = useVisibleArea();
   const [color, setColor] = useState<Color>("black");
   const [menu, setMenu] = useState<MenuAt>();
+  /** The space whose text size and alignment are being chosen. */
+  const [look, setLook] = useState<MenuAt>();
   const [ghost, setGhost] = useState<Dir>();
   const [editing, setEditing] = useState<Editing>();
   const [caret, setCaret] = useState(0);
@@ -176,6 +179,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
 
   const cellAt = (id: string) => view?.cells.find((c) => c.cell.id === id);
   const menuCell = menu && cellAt(menu.id);
+  const lookCell = look && cellAt(look.id);
   const menuLine = menu && view?.lines.find((l) => l.line.id === menu.id);
 
   // The mouse resting on some writing. Kept out of the state, or every move would redraw the board.
@@ -219,6 +223,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     }
     finish();
     setGhost(undefined);
+    setLook(undefined);
     setMenu({ id, x, y });
   };
 
@@ -260,7 +265,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     const limit = note ? MAX_NOTE : e.field === "title" ? MAX_TITLE : MAX_TEXT;
     if (text.length > e.text.length) {
       const after = spot
-        ? layout(withInk(spot.cell, e.field, { ...e, text }), spot.rect, e.field === "title")
+        ? layout(withInk(spot.cell, e.field, { ...e, text }), spot.rect, e.field)
         : layoutNote(text);
       if (!after.fits || Array.from(text).length > limit) {
         setNotice({ text: note ? "This post-it is full." : FULL });
@@ -363,6 +368,11 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
       line("row"),
       line("column"),
       { icon: <TitleIcon />, label: cell.title ? "Edit title" : "Add title", run: () => write(cell, "title") },
+      {
+        icon: <TextIcon />,
+        label: "Text size and alignment",
+        run: () => setLook(menu),
+      },
       {
         icon: <StickerIcon />,
         label: "Add sticker or post-it",
@@ -473,7 +483,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         return (
           <Pressable
             key={cell.id}
-            className={`cell${menu?.id === cell.id ? " picked" : ""}${busy ? " busy" : ""}${canWrite ? " open" : ""}${moving?.id === cell.id ? " lifted" : ""}`}
+            className={`cell${(menu ?? look)?.id === cell.id ? " picked" : ""}${busy ? " busy" : ""}${canWrite ? " open" : ""}${moving?.id === cell.id ? " lifted" : ""}`}
             style={{ left: rect.x * scale, top: rect.y * scale, width: rect.w * scale, height: rect.h * scale }}
             role="group"
             aria-label={cell.title?.text ?? cell.text?.text.slice(0, 80) ?? "Empty space"}
@@ -664,7 +674,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     focus = { rect: { x: r.x - 15, y: r.y - 15, w: r.w + 30, h: r.h + 30 } };
   } else if (close && editing) {
     const title = editing.field === "title";
-    const l = layout(close.cell, close.rect, title);
+    const l = layout(close.cell, close.rect, editing.field);
     const block = title ? l.title : l.text;
     focus = { rect: close.rect, size: block.size, caret: caretAt(editing.text, caret, block, title) };
   }
@@ -780,6 +790,26 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         <AuthorLabel x={author.x} y={author.y - area.top} board={p.id} by={authorOf} me={p.user.id} />
       )}
 
+      {canWrite && look && lookCell && (
+        <Popup
+          x={look.x}
+          y={look.y - area.top}
+          beside
+          atBottom={compact}
+          name="Text size and alignment"
+          onClose={() => setLook(undefined)}
+        >
+          <TextLook
+            cell={lookCell.cell}
+            rect={lookCell.rect}
+            onChange={(style) => send({ t: "style", id: look.id, style })}
+            onAll={
+              view!.cells.length > 1 ? () => send({ t: "style", id: "", style: lookCell.cell.style ?? {} }) : undefined
+            }
+          />
+        </Popup>
+      )}
+
       {live.status === "connecting" && doc && <div className="notice">Reconnecting…</div>}
       {ready && holding && !notice && (
         <div className="notice" role="status">
@@ -873,6 +903,8 @@ function Popup(p: {
   y: number;
   /** On phones it opens within reach of the thumb, not under the finger. */
   atBottom: boolean;
+  /** Next to the picked space where there is room, so that it stays in sight. */
+  beside?: boolean;
   name: string;
   onClose(): void;
   onPointerDown?(): void;
@@ -883,8 +915,12 @@ function Popup(p: {
   useLayoutEffect(() => {
     const el = ref.current!;
     const room = el.parentElement!.parentElement!;
+    const space = p.beside ? document.querySelector(".cell.picked")?.getBoundingClientRect() : undefined;
+    let left = p.x + 2;
+    if (space && space.right + el.offsetWidth + 16 <= room.clientWidth) left = space.right + 8;
+    else if (space && space.left - el.offsetWidth - 16 >= 0) left = space.left - el.offsetWidth - 8;
     setAt({
-      left: Math.max(8, Math.min(p.x + 2, room.clientWidth - el.offsetWidth - 8)),
+      left: Math.max(8, Math.min(left, room.clientWidth - el.offsetWidth - 8)),
       top: Math.max(8, Math.min(p.y + 2, room.clientHeight - el.offsetHeight - 8)),
     });
     el.focus({ preventScroll: true });

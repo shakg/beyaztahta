@@ -53,7 +53,7 @@ function letters(ink: Ink, block: Block, seed: string, oneLine: boolean): string
   box.className = "rulerbox";
   const page = document.createElement("div");
   page.className = "hand ruler";
-  page.style.cssText = `font-size:${block.size}px;width:${block.w}px;white-space:${oneLine ? "pre" : "pre-wrap"}`;
+  page.style.cssText = `font-size:${block.size}px;width:${block.w}px;white-space:${oneLine ? "pre" : "pre-wrap"};text-align:${block.align ?? "left"}`;
   const words = document.createTextNode(ink.text);
   const mark = document.createElement("span"); // no height, so its bottom is the baseline
   mark.style.display = "inline-block";
@@ -127,16 +127,18 @@ export async function toSVG(doc: Doc, name: string): Promise<string> {
     })
     .join("");
   const written = cells
-    .map(({ cell, rect }) => {
+    .map(({ cell, rect }, i) => {
       const l = layout(cell, rect);
       let out = "";
       if (cell.title) {
         const y = l.title.y + l.title.h - 2;
         out += writing(cell.title, l.title, `${cell.id}t`, true);
-        out += `<path transform="translate(${l.title.x} ${y})" stroke="${paint[cell.title.color]}" stroke-width="5.5" d="${stroke(cell.id, "h", 2, 8, l.underline, 4)}"/>`;
+        out += `<path transform="translate(${l.title.x} ${y})" stroke="${paint[cell.title.color]}" stroke-width="5.5" d="${stroke(cell.id, "h", l.underline.x + 2, 8, l.underline.w, 4)}"/>`;
       }
       if (cell.text) out += writing(cell.text, l.text, cell.id, false);
-      return out;
+      if (!l.cut) return out;
+      const { x, y, w, h } = rect;
+      return `<clipPath id="cell${i}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath><g clip-path="url(#cell${i})">${out}</g>`;
     })
     .join("\n");
 

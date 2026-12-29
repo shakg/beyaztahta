@@ -36,6 +36,7 @@ type Op struct {
 	Paper string  `json:"paper"`
 	X     float64 `json:"x"` // stick and shift: the top left corner
 	Y     float64 `json:"y"`
+	Style *Style  `json:"style"` // style: the new look. No id means every cell.
 }
 
 type Person struct {
@@ -398,6 +399,10 @@ func (h *Hub) handle(r *Room, c *Client, op Op) {
 	switch op.T {
 	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place", "peel":
 		before, _ = json.Marshal(r.doc)
+	case "style":
+		if op.ID == "" {
+			before, _ = json.Marshal(r.doc)
+		}
 	}
 	text := r.doc.affected(op)
 	if op.T == "undo" {
@@ -469,6 +474,14 @@ func (r *Room) apply(c *Client, op Op) error {
 		if name := r.writerIn(n, c); name != "" {
 			return opError(name + " is writing next to this line.")
 		}
+	case "style":
+		name := r.writer(op.ID, c)
+		if op.ID == "" {
+			name = r.writerIn(r.doc.Root, c)
+		}
+		if name != "" {
+			return opError(name + " is still writing.")
+		}
 	case "wipe", "undo":
 		if name := r.writerIn(r.doc.Root, c); name != "" {
 			return opError(name + " is still writing.")
@@ -490,6 +503,8 @@ func (r *Room) apply(c *Client, op Op) error {
 		}
 		r.doc.ink(op.ID, op.Field).sign(old, c.user.ID)
 		return nil
+	case "style":
+		return r.doc.restyle(op.ID, op.Style)
 	case "move":
 		return r.doc.move(op.ID, op.Pos)
 	case "eraseLine":

@@ -202,6 +202,10 @@ button {
 .block {
   position: absolute;
 }
+.cut .ink {
+  height: 100%;
+  overflow: clip;
+}
 .title .hand {
   white-space: pre;
 }
@@ -277,6 +281,7 @@ button {
   overflow: hidden;
   background: none;
   color: transparent;
+  text-align: inherit;
   caret-color: var(--ink);
 }
 .inplace::selection {
@@ -397,6 +402,48 @@ button {
 .menu button:focus-visible {
   background: #1b4db3;
   outline: 0;
+}
+.look {
+  width: 248px;
+  padding: 7px;
+}
+.look fieldset {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.look legend {
+  margin-bottom: 5px;
+  padding: 0;
+  font-size: 13px;
+  color: #c3cacd;
+}
+.look button {
+  justify-content: center;
+  padding: 0;
+  background: #ffffff14;
+}
+.look button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--graphite);
+}
+.look p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #ffe27a;
+}
+.low .look {
+  width: auto;
+}
+.low .look legend,
+.low .look p {
+  font-size: 15px;
+}
+.low .look button {
+  height: 44px;
 }
 .icon {
   width: 20px;

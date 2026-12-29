@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -43,13 +44,38 @@ type Ink struct {
 	By    []string `json:"by,omitempty"` // who wrote it, see authors.go
 }
 
+// Style is how the writing in a cell looks. What is empty has the default: large
+// letters that start at the top left.
+type Style struct {
+	Title  string `json:"title,omitempty"`  // size: "s", "m" or "xl"
+	Text   string `json:"text,omitempty"`   // size: "s", "m" or "xl"
+	Align  string `json:"align,omitempty"`  // "center" or "right"
+	VAlign string `json:"valign,omitempty"` // "middle" or "bottom"
+}
+
+func (s *Style) valid() bool {
+	in := func(v string, all ...string) bool { return v == "" || slices.Contains(all, v) }
+	return s == nil || in(s.Title, "s", "m", "xl") && in(s.Text, "s", "m", "xl") &&
+		in(s.Align, "center", "right") && in(s.VAlign, "middle", "bottom")
+}
+
+// copy returns nil for the default style, so that it isn't stored.
+func (s *Style) copy() *Style {
+	if s == nil || *s == (Style{}) {
+		return nil
+	}
+	c := *s
+	return &c
+}
+
 // Node is a cell (Dir == "") or a line that splits its area in two.
 // Pos is absolute, so erasing or moving one line never shifts the others.
 type Node struct {
 	ID string `json:"id"`
 
-	Title *Ink `json:"title,omitempty"`
-	Text  *Ink `json:"text,omitempty"`
+	Title *Ink   `json:"title,omitempty"`
+	Text  *Ink   `json:"text,omitempty"`
+	Style *Style `json:"style,omitempty"`
 
 	Dir   string  `json:"dir,omitempty"` // "v": top to bottom, "h": left to right
 	Pos   float64 `json:"pos,omitempty"`
@@ -178,7 +204,7 @@ func (d *Doc) split(id, dir, color string) error {
 		return errNoRoom
 	}
 	old := *n // keeps its id, so whoever refers to the cell still finds it
-	*n = Node{ID: randomID(6), Dir: dir, Pos: pos, Color: color, A: &old, B: &Node{ID: randomID(6)}}
+	*n = Node{ID: randomID(6), Dir: dir, Pos: pos, Color: color, A: &old, B: &Node{ID: randomID(6), Style: n.Style.copy()}}
 	return nil
 }
 
@@ -210,6 +236,23 @@ func (d *Doc) write(id, field, text, color string) error {
 		return nil
 	}
 	*slot = &Ink{Text: text, Color: color}
+	return nil
+}
+
+// restyle changes how the writing in a cell looks, or in every cell if id is empty.
+func (d *Doc) restyle(id string, s *Style) error {
+	if !s.valid() {
+		return errBadOp
+	}
+	if id == "" {
+		d.Root.cells(func(n *Node) { n.Style = s.copy() })
+		return nil
+	}
+	n, _, err := d.cell(id)
+	if err != nil {
+		return err
+	}
+	n.Style = s.copy()
 	return nil
 }
 
@@ -269,7 +312,7 @@ func join(a, b *Node, dir string) (*Node, error) {
 	case b.empty():
 		return a, nil
 	case a.leaf() && b.leaf():
-		m := &Node{ID: a.ID, Title: a.Title}
+		m := &Node{ID: a.ID, Title: a.Title, Style: a.Style}
 		parts, color, by := []string{}, "", []string{}
 		add := func(i *Ink) {
 			if i == nil {
@@ -444,7 +487,13 @@ func (d *Doc) smudgeCell(n *Node, r Rect) {
 		ink = n.Text
 		lines += math.Ceil(float64(utf8.RuneCountInString(ink.Text))*22/r.W) + float64(strings.Count(ink.Text, "\n"))
 	}
-	d.smudge(Rect{r.X + 20, r.Y + 20, r.W * 0.75, math.Min(r.H-40, lines*70)}, ink.Color)
+	s := Rect{r.X + 20, r.Y + 20, r.W * 0.75, math.Min(r.H-40, lines*70)}
+	if n.Style != nil {
+		share := map[string]float64{"center": 0.5, "right": 1, "middle": 0.5, "bottom": 1}
+		s.X += (r.W - 40 - s.W) * share[n.Style.Align]
+		s.Y += (r.H - 40 - s.H) * share[n.Style.VAlign]
+	}
+	d.smudge(s, ink.Color)
 }
 
 func (d *Doc) smudge(r Rect, color string) {

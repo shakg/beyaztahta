@@ -23,6 +23,14 @@ export interface Ink {
   /** Ids of the people who wrote it. "" stands for someone from before this was kept. */
   by?: string[];
 }
+export type Size = "s" | "m" | "l" | "xl";
+/** How the writing in a space looks. What is missing has the default: large, from the top left. */
+export interface Style {
+  title?: Exclude<Size, "l">;
+  text?: Exclude<Size, "l">;
+  align?: "center" | "right";
+  valign?: "middle" | "bottom";
+}
 export interface Rect {
   x: number;
   y: number;
@@ -34,6 +42,7 @@ export interface Cell {
   dir?: undefined;
   title?: Ink;
   text?: Ink;
+  style?: Style;
 }
 export interface Line {
   id: string;
@@ -96,10 +105,15 @@ export function withInk(c: Cell, field: Field, ink?: Ink): Cell {
 
 const sameInk = (a?: Ink, b?: Ink) => a?.text === b?.text && a?.color === b?.color && a?.by?.join() === b?.by?.join();
 
+const sameStyle = (a: Style = {}, b: Style = {}) =>
+  a.title === b.title && a.text === b.text && a.align === b.align && a.valign === b.valign;
+
+const sameCell = (a: Cell, b: Cell) =>
+  a.id === b.id && sameInk(a.title, b.title) && sameInk(a.text, b.text) && sameStyle(a.style, b.style);
+
 function reuseNode(old: Node, next: Node): Node {
   if (!old.dir || !next.dir) {
-    const same = !old.dir && !next.dir && old.id === next.id && sameInk(old.title, next.title) && sameInk(old.text, next.text);
-    return same ? old : next;
+    return !old.dir && !next.dir && sameCell(old, next) ? old : next;
   }
   const a = reuseNode(old.a, next.a);
   const b = reuseNode(old.b, next.b);

@@ -1,4 +1,4 @@
-import { COLORS, H, MAX_TEXT, MAX_TITLE, MIN_H, MIN_W, W, type Color, type Dir, type Doc, type Ink, type Node, type Rect } from "./board";
+import { COLORS, H, MAX_TEXT, MAX_TITLE, MIN_H, MIN_W, W, type Color, type Dir, type Doc, type Ink, type Node, type Rect, type Style } from "./board";
 import { MAX_ITEMS, MAX_NOTE, PAPERS, STICKERS, within, type Item, type Look } from "./items";
 
 // The JSON a board is exported to and imported from. It holds the lines, the
@@ -9,6 +9,7 @@ export const MAX_FILE = 200 << 10; // bytes. The server takes 256 KB with the re
 export interface PlainCell {
   title?: Ink;
   text?: Ink;
+  style?: Style;
 }
 export interface PlainLine {
   dir: Dir;
@@ -35,7 +36,7 @@ const plainInk = (i?: Ink): Ink | undefined => i && { text: i.text, color: i.col
 const plain = (n: Node): PlainNode =>
   n.dir
     ? { dir: n.dir, pos: n.pos, color: n.color, a: plain(n.a), b: plain(n.b) }
-    : { title: plainInk(n.title), text: plainInk(n.text) };
+    : { title: plainInk(n.title), text: plainInk(n.text), style: n.style && { ...n.style } };
 
 export function toJSON(doc: Doc, name: string): string {
   const items = doc.items?.map(({ id, ...i }) => ({ ...i, text: plainInk(i.text) }));
@@ -63,10 +64,25 @@ function ink(v: unknown, limit: number): Ink | undefined {
   return { text, color: color(c) };
 }
 
+function style(v: unknown): Style | undefined {
+  if (v === undefined || v === null) return undefined;
+  const s = fields(v, "The look of some writing");
+  const pick = <T extends string>(value: unknown, ...known: T[]): T | undefined => {
+    if (value === undefined || known.includes(value as T)) return value as T | undefined;
+    throw new BadFile("It uses a text size or alignment the board doesn’t have.");
+  };
+  return {
+    title: pick(s.title, "s", "m", "xl"),
+    text: pick(s.text, "s", "m", "xl"),
+    align: pick(s.align, "center", "right"),
+    valign: pick(s.valign, "middle", "bottom"),
+  };
+}
+
 /** Rebuilds a space or line from the parts we know, so nothing else gets through. */
 function node(v: unknown, r: Rect): PlainNode {
   const n = fields(v, "Part of the board");
-  if (n.dir === undefined) return { title: ink(n.title, MAX_TITLE), text: ink(n.text, MAX_TEXT) };
+  if (n.dir === undefined) return { title: ink(n.title, MAX_TITLE), text: ink(n.text, MAX_TEXT), style: style(n.style) };
   if (n.dir !== "v" && n.dir !== "h") throw new BadFile("A line in it has no valid direction.");
   const { dir, pos } = n;
   const [from, to, gap] = dir === "v" ? [r.x, r.x + r.w, MIN_W] : [r.y, r.y + r.h, MIN_H];

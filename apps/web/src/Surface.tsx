@@ -54,7 +54,7 @@ export const Stroke = memo(
     sameRect(a.rect, b.rect),
 );
 
-const place = (b: Block) => ({ left: b.x, top: b.y, width: b.w, height: b.h });
+const place = (b: Block) => ({ left: b.x, top: b.y, width: b.w, height: b.h, textAlign: b.align });
 
 interface SpaceProps {
   cell: Cell;
@@ -66,15 +66,15 @@ interface SpaceProps {
 
 const Space = memo(
   function Space({ cell, rect, field, editor }: SpaceProps) {
-    const l = layout(cell, rect, field === "title");
+    const l = layout(cell, rect, field);
     return (
-      <div>
+      <div className={l.cut ? "cut" : undefined}>
         {(cell.title || field === "title") && (
           <div className="block title" style={place(l.title)}>
             {cell.title && <Writing text={cell.title.text} color={cell.title.color} size={l.title.size} seed={`${cell.id}t`} />}
             {cell.title && (
               <svg className="underline" aria-hidden="true">
-                <path className={cell.title.color} d={stroke(cell.id, "h", 2, 8, l.underline, 4)} />
+                <path className={cell.title.color} d={stroke(cell.id, "h", l.underline.x + 2, 8, l.underline.w, 4)} />
               </svg>
             )}
             {field === "title" && editor?.(l.title)}

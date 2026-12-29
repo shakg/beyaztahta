@@ -26,6 +26,29 @@ export const TitleIcon = () => (
     <path d="M7 5h10M12 5v10M5 20h14" />
   </Icon>
 );
+export const TextIcon = () => (
+  <Icon>
+    <path d="M3 18 8 6l5 12M4.700 14h6.600M15 18l3-7 3 7M16 15.700h4" />
+  </Icon>
+);
+/** Lines of writing, pushed to one side of a page. */
+export const AlignIcon = (p: { to: "left" | "center" | "right" }) => {
+  const x = { left: 4, center: 7, right: 10 }[p.to];
+  return (
+    <Icon>
+      <path d={`M4 6h16M${x} 10h10M4 14h16M${x} 18h10`} />
+    </Icon>
+  );
+};
+export const VAlignIcon = (p: { to: "top" | "middle" | "bottom" }) => {
+  const y = { top: 7, middle: 10, bottom: 13 }[p.to];
+  return (
+    <Icon>
+      <rect x="4" y="3" width="16" height="18" rx="1.500" opacity=".5" />
+      <path d={`M7.500 ${y}h9M7.500 ${y + 4}h6`} />
+    </Icon>
+  );
+};
 /** A tiny board showing exactly the line that will be drawn. */
 export const LineIcon = (p: { dir: "v" | "h" }) => (
   <Icon>
