@@ -1,5 +1,5 @@
 import { COLORS, H, MAX_TEXT, MAX_TITLE, MIN_H, MIN_W, W, type Color, type Dir, type Doc, type Ink, type Node, type Rect, type Style } from "./board";
-import { MAX_ITEMS, MAX_NOTE, PAPERS, STICKERS, within, type Item, type Look } from "./items";
+import { MAX_ITEMS, MAX_NOTE, PAPERS, STICKERS, fitSize, within, type Item, type Look } from "./items";
 
 // The JSON a board is exported to and imported from. It holds the lines, the
 // writing and what is stuck on, but no ids: importing makes a new board with its own.
@@ -111,7 +111,8 @@ function item(v: unknown): PlainItem {
     look = { kind };
   }
   const text = look.kind === "note" ? ink(i.text, MAX_NOTE) : undefined;
-  return { ...look, ...within(look.kind, x, y), text };
+  const size = typeof i.size === "number" ? fitSize(look, i.size) : undefined;
+  return { ...look, size, ...within({ kind: look.kind, size }, x, y), text };
 }
 
 function items(v: unknown): PlainItem[] {

@@ -20,6 +20,7 @@ export type Op =
   | { t: "place"; id: string; to: string; side: Side }
   | ({ t: "stick"; id: string; x: number; y: number } & Look)
   | { t: "shift"; id: string; x: number; y: number }
+  | { t: "resize"; id: string; size: number; x: number; y: number }
   | { t: "eraseLine" | "eraseCell" | "deleteCell" | "peel"; id: string }
   | { t: "wipe" | "undo" };
 
@@ -56,7 +57,7 @@ const write = (d: Doc, id: string, field: Field, ink?: Ink): Doc => ({
 
 const shift = (d: Doc, id: string, x: number, y: number): Doc => {
   const item = d.items?.find((i) => i.id === id);
-  return item ? { ...d, items: [...d.items!.filter((i) => i !== item), { ...item, ...within(item.kind, x, y) }] } : d;
+  return item ? { ...d, items: [...d.items!.filter((i) => i !== item), { ...item, ...within(item, x, y) }] } : d;
 };
 
 /** Keeps one board in step with the server, reconnecting whenever the line drops. */
@@ -168,6 +169,9 @@ export function useLive(boardId: string, handlers: Handlers) {
     } else if (op.t === "stick") {
       const { t, ...item } = op;
       setDoc((d) => d && { ...d, items: [...(d.items ?? []), item as Item] });
+    } else if (op.t === "resize") {
+      const { id, size, x, y } = op;
+      setDoc((d) => d && { ...d, items: d.items?.map((i) => (i.id === id ? { ...i, size, x, y } : i)) });
     } else if (op.t === "shift") {
       setDoc((d) => d && shift(d, op.id, op.x, op.y));
     } else if (op.t === "style" && op.id) {

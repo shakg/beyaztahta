@@ -628,6 +628,47 @@ button {
   height: 200px;
   transform-origin: 0 0;
 }
+.pull {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.pull::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 2px solid #1b6fd0;
+  border-radius: 3px;
+  background: #fff;
+}
+.thing:hover .pull,
+.thing:focus-visible .pull,
+.thing.lifted .pull {
+  opacity: 1;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+}
+.stepper span {
+  flex: 1;
+  font-weight: 550;
+}
+.menu .stepper button {
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+}
+.menu.low .stepper button {
+  width: 60px;
+}
 .stamp {
   position: absolute;
   top: 0;

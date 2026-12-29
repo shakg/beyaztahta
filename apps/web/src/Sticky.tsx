@@ -1,8 +1,8 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { H, W } from "./board";
 import { layoutNote } from "./fit";
 import { Writing } from "./Ink";
-import { PAPERS, STICKERS, boxOf, drawing, nameOf, sizeOf, tilt, within, type Item, type Look } from "./items";
+import { NOTE, PAPERS, STICKERS, boxOf, drawing, nameOf, sizeOf, tilt, within, type Item, type Look } from "./items";
 
 /** A sticker or an empty post-it. */
 export const Picture = memo(function Picture({ kind, paper }: { kind: Look["kind"]; paper?: Look["paper"] }) {
@@ -20,7 +20,7 @@ export const Picture = memo(function Picture({ kind, paper }: { kind: Look["kind
 
 /** An item as it lies on the board. It hangs straight while it is written on. */
 export const Stuck = memo(function Stuck({ item, straight }: { item: Item; straight: boolean }) {
-  const size = sizeOf(item.kind);
+  const size = sizeOf(item);
   const l = item.kind === "note" && item.text ? layoutNote(item.text.text) : undefined;
   return (
     <div
@@ -29,8 +29,10 @@ export const Stuck = memo(function Stuck({ item, straight }: { item: Item; strai
     >
       <Picture kind={item.kind} paper={item.paper} />
       {l && (
-        <div className="block" style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
-          <Writing text={item.text!.text} color={item.text!.color} size={l.size} seed={item.id} />
+        <div className="zoomed" style={{ transform: `scale(${size / NOTE})` }}>
+          <div className="block" style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
+            <Writing text={item.text!.text} color={item.text!.color} size={l.size} seed={item.id} />
+          </div>
         </div>
       )}
     </div>
@@ -41,10 +43,10 @@ export const Stuck = memo(function Stuck({ item, straight }: { item: Item; strai
 export function Stamp(p: { look: Look; scale: number; onStamp(x: number, y: number): void; onCancel(): void }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const { kind } = p.look;
-  const size = sizeOf(kind);
+  const size = sizeOf(p.look);
   const spot = (e: React.MouseEvent) => {
     const box = e.currentTarget.getBoundingClientRect();
-    return within(kind, (e.clientX - box.left) / p.scale - size / 2, (e.clientY - box.top) / p.scale - size / 2);
+    return within(p.look, (e.clientX - box.left) / p.scale - size / 2, (e.clientY - box.top) / p.scale - size / 2);
   };
   return (
     <div
@@ -81,6 +83,36 @@ export function useEscape(on: boolean, onEscape: () => void) {
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [on]);
+}
+
+/** The corner to pull for another size. by is how far it was pulled, on the screen. */
+export function Corner(p: { onStart(): void; onPull(by: number): void; onEnd(): void; onCancel(): void }) {
+  const from = useRef(0);
+  const [pulling, setPulling] = useState(false);
+  const stop = (then: () => void) => {
+    if (!pulling) return;
+    setPulling(false);
+    then();
+  };
+  useEscape(pulling, () => stop(p.onCancel));
+  return (
+    <span
+      className="pull"
+      title="Drag to resize"
+      onPointerDown={(e) => {
+        e.stopPropagation(); // or it would move
+        if (!e.isPrimary || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        from.current = e.clientX + e.clientY;
+        setPulling(true);
+        p.onStart();
+      }}
+      onPointerMove={(e) => pulling && p.onPull((e.clientX + e.clientY - from.current) / 2)}
+      onPointerUp={() => stop(p.onEnd)}
+      onPointerCancel={() => stop(p.onCancel)}
+      onClick={(e) => e.stopPropagation()}
+    />
+  );
 }
 
 const NOTES: Look[] = PAPERS.map((paper) => ({ kind: "note", paper }));

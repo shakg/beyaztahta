@@ -56,6 +56,16 @@ export const LineIcon = (p: { dir: "v" | "h" }) => (
     <path d={p.dir === "v" ? "M12 5v14" : "M3 12h18"} strokeWidth="2.6" />
   </Icon>
 );
+export const MinusIcon = () => (
+  <Icon>
+    <path d="M5 12h14" strokeWidth="2.4" />
+  </Icon>
+);
+export const PlusIcon = () => (
+  <Icon>
+    <path d="M5 12h14M12 5v14" strokeWidth="2.4" />
+  </Icon>
+);
 export const StickerIcon = () => (
   <Icon>
     <path d="M4 4h16v10l-6 6H4zM20 14h-6v6" />

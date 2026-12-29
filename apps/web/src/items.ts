@@ -5,6 +5,9 @@ import { H, W, type Ink, type Rect } from "./board";
 
 export const NOTE = 200;
 export const STICKER = 120;
+const MIN_NOTE = 120;
+const MIN_STICKER = 60;
+const MAX_SIZE = 600;
 export const MAX_ITEMS = 100;
 export const MAX_NOTE = 200;
 
@@ -30,16 +33,30 @@ export type Sticker = (typeof STICKERS)[number];
 /** What an item is, without where it is. */
 export type Look = { kind: Sticker; paper?: undefined } | { kind: "note"; paper: Paper };
 
-/** x and y are the top left corner. */
-export type Item = Look & { id: string; x: number; y: number; text?: Ink };
+/** x and y are the top left corner. size is the width and height, if it was changed. */
+export type Item = Look & { id: string; x: number; y: number; size?: number; text?: Ink };
 
-export const sizeOf = (kind: Look["kind"]) => (kind === "note" ? NOTE : STICKER);
+type Sized = Pick<Item, "kind" | "size">;
 
-export const itemRect = (i: Item): Rect => ({ x: i.x, y: i.y, w: sizeOf(i.kind), h: sizeOf(i.kind) });
+export const sizeOf = (i: Sized) => i.size ?? (i.kind === "note" ? NOTE : STICKER);
+
+/** The nearest size it can have. */
+export const fitSize = (i: Sized, size: number) =>
+  Math.round(Math.max(i.kind === "note" ? MIN_NOTE : MIN_STICKER, Math.min(size, MAX_SIZE)));
+
+/** One step larger or smaller, around its middle. */
+export function step(i: Item, by: 1 | -1): { size: number; x: number; y: number } {
+  const old = sizeOf(i);
+  const size = fitSize(i, old * 1.25 ** by);
+  const off = (old - size) / 2;
+  return { size, ...within({ kind: i.kind, size }, i.x + off, i.y + off) };
+}
+
+export const itemRect = (i: Item): Rect => ({ x: i.x, y: i.y, w: sizeOf(i), h: sizeOf(i) });
 
 /** Keeps an item whole on the board. */
-export function within(kind: Look["kind"], x: number, y: number): { x: number; y: number } {
-  const size = sizeOf(kind);
+export function within(i: Sized, x: number, y: number): { x: number; y: number } {
+  const size = sizeOf(i);
   const clamp = (n: number, full: number) => Math.round(Math.max(0, Math.min(n, full - size)));
   return { x: clamp(x, W), y: clamp(y, H) };
 }
@@ -156,6 +173,7 @@ export function reuseItems(old: Item[] = [], next: Item[] = []): Item[] {
       o.paper === i.paper &&
       o.x === i.x &&
       o.y === i.y &&
+      o.size === i.size &&
       o.text?.text === i.text?.text &&
       o.text?.color === i.text?.color &&
       o.text?.by?.join() === i.text?.by?.join();
