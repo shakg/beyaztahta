@@ -17,7 +17,29 @@ Open http://localhost:8080. The example `.env` turns on a test sign-in, so you c
 2. Add the redirect URI `http://localhost:8080/auth/google/callback` (your `PUBLIC_URL` plus that path).
 3. Put the client ID and secret in `.env`, set `DEV_LOGIN=false`, and run `docker compose up -d`.
 
-To use it from phones and other computers, serve it over HTTPS on a real domain and set `PUBLIC_URL` to that address. Google refuses plain HTTP and IP addresses other than localhost. The proxy must pass WebSockets through.
+Google starts the login in testing mode, where only the people you list as test users can sign in.
+
+## Deploy with Dokploy
+
+1. Point the domain's DNS at the server.
+2. Create a Compose service from this repo, with `docker-compose.yml` as the compose path.
+3. In Environment, set:
+
+   ```sh
+   PUBLIC_URL=https://beyaztahta.app
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   DEV_LOGIN=false
+   PORT=0
+   ```
+
+   `PORT=0` takes any free port on the server's loopback address, so it can't clash with another app. Traefik doesn't use it.
+4. In Domains, add `beyaztahta.app` for the service `whiteb`, container port `8080`, with HTTPS on and a Let's Encrypt certificate.
+5. Deploy. Register `https://beyaztahta.app/auth/google/callback` as a redirect URI in Google if it isn't there yet.
+
+Boards live in the named volume `data`, which survives redeploys. "Deploy with fresh volumes" deletes them.
+
+Any other host works too, as long as something in front of the app serves HTTPS and passes WebSockets through.
 
 ## How it works
 
