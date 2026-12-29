@@ -95,6 +95,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/boards/{id}", s.withBoard(true, s.deleteBoard))
 	mux.HandleFunc("PUT /api/boards/{id}/members", s.withBoard(true, s.putMember))
 	mux.HandleFunc("DELETE /api/boards/{id}/members/{email}", s.withBoard(true, s.deleteMember))
+	mux.HandleFunc("GET /api/boards/{id}/activity", s.withBoard(true, s.getActivity))
 	mux.HandleFunc("GET /api/boards/{id}/live", s.live)
 	mux.HandleFunc("/api/", http.NotFound)
 	if s.cfg.Operator != "" {
@@ -164,7 +165,7 @@ func (s *Server) withBoard(ownerOnly bool, next boardHandler) http.HandlerFunc {
 		case err != nil:
 			serverError(w, err)
 		case ownerOnly && b.Role != roleOwner:
-			writeError(w, http.StatusForbidden, "Only the board’s owner can change this.")
+			writeError(w, http.StatusForbidden, "Only the board’s owner can do this.")
 		default:
 			next(w, r, b)
 		}
@@ -489,6 +490,7 @@ func main() {
 		log.Print("nobody can sign in yet: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or DEV_LOGIN=true")
 	}
 
+	go store.forgetHourly()
 	s := &Server{cfg: cfg, store: store, hub: newHub(store)}
 	srv := &http.Server{Addr: cfg.Addr, Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

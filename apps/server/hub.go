@@ -46,6 +46,7 @@ type Client struct {
 	patches bool // understands ink messages, which older versions of the web app don't
 	role    string
 	writing string
+	typing  *Entry // what they are typing, for the activity log
 	send    chan []byte
 	ws      *websocket.Conn
 }
@@ -62,14 +63,16 @@ type Room struct {
 	clients map[*Client]bool
 	closed  bool
 
-	dirty  bool // there are changes to save
-	saving bool // a saver is running
+	dirty  bool     // there are changes to save
+	saving bool     // a saver is running
+	log    []*Entry // activity that isn't saved yet
 
 	// The board just before the last erase or move. Only the client that did it can
 	// bring it back, and only while nothing else has changed.
 	undo        []byte
 	undoVersion int
 	undoBy      *Client
+	undoText    string // the writing it brings back
 }
 
 const savePause = 200 * time.Millisecond // between two saves of the same board
@@ -130,6 +133,7 @@ func (h *Hub) close() {
 		r.mu.Lock()
 		r.closed = true
 		for c := range r.clients {
+			h.stopTyping(r, c)
 			go c.ws.Close(websocket.StatusGoingAway, "restarting")
 		}
 		r.mu.Unlock()
@@ -184,10 +188,11 @@ func (h *Hub) saver(r *Room) {
 		}
 		r.dirty = false
 		raw, _ := json.Marshal(r.doc)
+		entries := slices.Clone(r.log)
 		r.mu.Unlock()
 
 		pause := savePause
-		if err := h.store.saveDoc(r.id, raw); err != nil {
+		if err := h.store.save(r.id, raw, entries); err != nil {
 			log.Printf("save board: %v", err)
 			pause = time.Second
 			r.mu.Lock()
@@ -198,6 +203,9 @@ func (h *Hub) saver(r *Room) {
 			r.mu.Unlock()
 		} else {
 			failed = 0
+			r.mu.Lock()
+			r.log = r.log[len(entries):] // kept until now for whoever reads the log
+			r.mu.Unlock()
 		}
 		select {
 		case <-time.After(pause):
@@ -230,7 +238,7 @@ func (h *Hub) serve(ctx context.Context, ws *websocket.Conn, boardID string, u *
 		ws.Close(websocket.StatusTryAgainLater, "try again")
 		return
 	}
-	defer r.leave(c)
+	defer h.leave(r, c)
 
 	go func() {
 		defer cancel()
@@ -304,9 +312,12 @@ func (h *Hub) join(r *Room, c *Client) error {
 	return nil
 }
 
-func (r *Room) leave(c *Client) {
+func (h *Hub) leave(r *Room, c *Client) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if !r.closed { // close has done it, and may have finished waiting for savers
+		h.stopTyping(r, c)
+	}
 	delete(r.clients, c)
 	r.broadcast(r.people())
 }
@@ -332,6 +343,7 @@ func (h *Hub) recheck(boardID string) {
 		c.role = b.Role
 		if c.role == roleViewer {
 			c.writing = ""
+			h.stopTyping(r, c)
 		}
 		c.push(map[string]any{"t": "hello", "conn": c.id, "role": c.role, "name": b.Name})
 	}
@@ -360,6 +372,9 @@ func (h *Hub) handle(r *Room, c *Client, op Op) {
 				return
 			}
 		}
+		if c.writing != op.ID {
+			h.stopTyping(r, c)
+		}
 		c.writing = op.ID
 		r.broadcast(r.people())
 		return
@@ -370,13 +385,26 @@ func (h *Hub) handle(r *Room, c *Client, op Op) {
 	case "eraseLine", "eraseCell", "deleteCell", "wipe", "place":
 		before, _ = json.Marshal(r.doc)
 	}
+	text := r.doc.affected(op)
+	if op.T == "undo" {
+		text = r.undoText
+	}
 	if err := r.apply(c, op); err != nil {
 		c.refuse(op, err)
 		return
 	}
+	switch {
+	case op.T == "write":
+		h.typed(r, c, op, text, r.doc.affected(op))
+	case text == "":
+	case op.T == "undo":
+		r.log = append(r.log, newEntry(c, op.T, "", text))
+	default:
+		r.log = append(r.log, newEntry(c, op.T, text, ""))
+	}
 	h.changed(r)
 	r.version++
-	r.undo, r.undoVersion, r.undoBy = before, r.version, c
+	r.undo, r.undoVersion, r.undoBy, r.undoText = before, r.version, c, text
 	if op.T == "write" {
 		r.broadcastInk(op)
 	} else {

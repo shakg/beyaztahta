@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Activity } from "./Activity";
 import { api, type BoardInfo, type LinkRole, type Session, type User } from "./api";
 import { Dialog } from "./Board";
 import type { Doc } from "./board";
-import { BoardsIcon, ChevronIcon, CloseIcon, ExportIcon, PencilIcon, PeopleIcon, PersonIcon } from "./icons";
+import { BoardsIcon, ChevronIcon, CloseIcon, ExportIcon, HistoryIcon, PencilIcon, PeopleIcon, PersonIcon } from "./icons";
 import type { Role } from "./live";
 import "./settings.css";
 import { Export, Import } from "./Transfer";
@@ -17,10 +18,11 @@ interface Props {
   onClose(): void;
 }
 
-type Page = "sharing" | "name" | "export" | "boards" | "account";
+type Page = "sharing" | "activity" | "name" | "export" | "boards" | "account";
 
 const TITLES: Record<Page, string> = {
   sharing: "Sharing",
+  activity: "Activity",
   name: "Rename or delete",
   export: "Export",
   boards: "All boards",
@@ -99,7 +101,7 @@ export function Settings(p: Props) {
   const own = boards.filter((b) => b.role === "owner");
   const shared = boards.filter((b) => b.role !== "owner");
   const owner = board?.role === "owner";
-  const page = picked === "name" && board && !owner ? "sharing" : picked;
+  const page = (picked === "name" || picked === "activity") && board && !owner ? "sharing" : picked;
   const boardName = board?.name ?? boards.find((b) => b.id === p.boardId)?.name ?? "This board";
 
   const tab = (id: Page, icon: ReactNode, now?: string) => (
@@ -238,6 +240,8 @@ export function Settings(p: Props) {
         </p>
       )),
 
+    activity: () => <Activity path={path} />,
+
     name: () =>
       board && (
         <>
@@ -337,6 +341,7 @@ export function Settings(p: Props) {
           <h2>Settings</h2>
           <h3 title={boardName}>{boardName}</h3>
           {tab("sharing", <PeopleIcon />, board ? access(board) : error ? "Couldn’t load" : "…")}
+          {owner && tab("activity", <HistoryIcon />, "Who wrote and erased what")}
           {owner && tab("name", <PencilIcon />)}
           {tab("export", <ExportIcon />, "PNG, SVG or JSON")}
           <h3>You</h3>
