@@ -413,7 +413,7 @@ func TestTypingSendsOnlyTheInk(t *testing.T) {
 	old.next("state")
 
 	a.send(Op{T: "write", ID: cell, Field: "text", Text: "hi", Color: "red"})
-	if m := a.next("ink"); m.ID != cell || m.Field != "text" || m.Ink == nil || *m.Ink != (Ink{"hi", "red"}) {
+	if m := a.next("ink"); m.ID != cell || m.Field != "text" || m.Ink == nil || m.Ink.Text != "hi" || m.Ink.Color != "red" || len(m.Ink.By) != 1 {
 		t.Fatalf("got %+v", m)
 	}
 	if m := old.next("state"); m.Doc.Root.Text.Text != "hi" {

@@ -12,11 +12,11 @@ func TestImport(t *testing.T) {
 	ana := e.person(t)
 	first := ana.signIn("ana@example.com")
 	root := &Node{ID: "same", Dir: "v", Pos: 700, Color: "blue",
-		A: &Node{ID: "same", Title: &Ink{"Plan\nB", "green"}},
+		A: &Node{ID: "same", Title: &Ink{Text: "Plan\nB", Color: "green"}},
 		// A full board is far bigger than any other request.
 		B: &Node{ID: "same", Dir: "h", Pos: 500, Color: "red",
-			A: &Node{Text: &Ink{strings.Repeat("😀", maxText), "black"}},
-			B: &Node{Text: &Ink{strings.Repeat("😀", maxText), "black"}}}}
+			A: &Node{Text: &Ink{Text: strings.Repeat("😀", maxText), Color: "black"}},
+			B: &Node{Text: &Ink{Text: strings.Repeat("😀", maxText), Color: "black"}}}}
 	post := func(root *Node, out any) int {
 		return ana.do("POST", "/api/boards", map[string]any{"name": "copy", "board": root}, out)
 	}
@@ -60,9 +60,9 @@ func TestImportRefusesBadBoards(t *testing.T) {
 		"too deep":        deep,
 		"cell with sides": {A: &Node{}, B: &Node{}},
 		"line colour":     {Dir: "v", Pos: 1000, Color: "url(evil)", A: &Node{}, B: &Node{}},
-		"ink colour":      {Text: &Ink{"x", "url(evil)"}},
-		"long text":       {Text: &Ink{strings.Repeat("x", maxText+1), "black"}},
-		"long title":      {Title: &Ink{strings.Repeat("x", maxTitle+1), "black"}},
+		"ink colour":      {Text: &Ink{Text: "x", Color: "url(evil)"}},
+		"long text":       {Text: &Ink{Text: strings.Repeat("x", maxText+1), Color: "black"}},
+		"long title":      {Title: &Ink{Text: strings.Repeat("x", maxTitle+1), Color: "black"}},
 	}
 	for name, root := range bad {
 		if _, err := importDoc(root); err != errBadFile {

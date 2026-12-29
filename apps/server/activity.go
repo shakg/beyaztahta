@@ -60,20 +60,15 @@ func (n *Node) written() string {
 
 // affected returns the writing that op is about to change.
 func (d *Doc) affected(op Op) string {
-	n := d.Root
-	if op.T != "wipe" {
-		if n, _ = d.find(op.ID); n == nil {
-			return ""
-		}
-	}
 	switch op.T {
 	case "write":
-		if op.Field == "title" {
-			return n.Title.text()
+		return d.ink(op.ID, op.Field).text()
+	case "eraseCell", "deleteCell":
+		if n, _ := d.find(op.ID); n != nil {
+			return n.written()
 		}
-		return n.Text.text()
-	case "eraseCell", "deleteCell", "wipe":
-		return n.written()
+	case "wipe":
+		return d.Root.written()
 	}
 	return ""
 }

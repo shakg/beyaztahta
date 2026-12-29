@@ -38,8 +38,9 @@ const (
 var errBadOp = errors.New("malformed operation")
 
 type Ink struct {
-	Text  string `json:"text"`
-	Color string `json:"color"`
+	Text  string   `json:"text"`
+	Color string   `json:"color"`
+	By    []string `json:"by,omitempty"` // who wrote it, see authors.go
 }
 
 // Node is a cell (Dir == "") or a line that splits its area in two.
@@ -135,6 +136,18 @@ func (d *Doc) line(id string) (*Node, Rect, error) {
 		return nil, r, errGone
 	}
 	return n, r, nil
+}
+
+// ink returns the writing in one field of a cell, or nil.
+func (d *Doc) ink(id, field string) *Ink {
+	n, _ := d.find(id)
+	switch {
+	case n == nil:
+		return nil
+	case field == "title":
+		return n.Title
+	}
+	return n.Text
 }
 
 func validColor(c string) bool {
@@ -250,12 +263,13 @@ func join(a, b *Node, dir string) (*Node, error) {
 		return a, nil
 	case a.leaf() && b.leaf():
 		m := &Node{ID: a.ID, Title: a.Title}
-		parts, color := []string{}, ""
+		parts, color, by := []string{}, "", []string{}
 		add := func(i *Ink) {
 			if i == nil {
 				return
 			}
 			parts = append(parts, i.Text)
+			by = addAuthors(by, i.authors()...)
 			if color == "" {
 				color = i.Color
 			}
@@ -271,7 +285,7 @@ func join(a, b *Node, dir string) (*Node, error) {
 			if utf8.RuneCountInString(text) > maxText {
 				return nil, errTooLong
 			}
-			m.Text = &Ink{Text: text, Color: color}
+			m.Text = &Ink{Text: text, Color: color, By: by}
 		}
 		return m, nil
 	case a.Dir == dir:

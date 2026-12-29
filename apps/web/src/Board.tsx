@@ -24,7 +24,8 @@ import {
   type Rect,
   type Side,
 } from "./board";
-import { caretAt, layout } from "./fit";
+import { AuthorLabel, HOVER, WrittenBy, authors } from "./Author";
+import { caretAt, inkAt, layout } from "./fit";
 import { Frame, type Focus } from "./Frame";
 import { DeleteIcon, EraseIcon, GripIcon, LineIcon, TitleIcon } from "./icons";
 import { InkFilter } from "./Ink";
@@ -97,6 +98,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const [drag, setDrag] = useState<{ id: string; pos: number }>();
   const [moving, setMoving] = useState<Moving>();
   const [notice, setNotice] = useState<Notice>();
+  /** Whose writing to tell about, and where on the screen. */
+  const [author, setAuthor] = useState<{ id: string; field?: Field; x: number; y: number }>();
   const [dialog, setDialog] = useState<"settings" | "wipe" | { remove: "line" | "row" | "column"; id: string }>();
 
   const now = useRef(editing);
@@ -152,13 +155,44 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const menuCell = menu && cellAt(menu.id);
   const menuLine = menu && view?.lines.find((l) => l.line.id === menu.id);
 
+  // The mouse resting on some writing. Kept out of the state, or every move would redraw the board.
+  const hover = useRef<{ on: string; x: number; y: number; timer: number }>(undefined);
+  const forget = () => {
+    clearTimeout(hover.current?.timer);
+    if (author) setAuthor(undefined);
+  };
+  const hoverOver = (id: string, field: Field | undefined, x: number, y: number) => {
+    const on = field ? `${id}/${field}` : "";
+    if (hover.current?.on === on) {
+      Object.assign(hover.current, { x, y });
+      return;
+    }
+    forget();
+    const h = { on, x, y, timer: 0 };
+    if (field) h.timer = window.setTimeout(() => setAuthor({ id, field, x: h.x, y: h.y }), HOVER);
+    hover.current = h;
+  };
+  useEffect(() => () => clearTimeout(hover.current?.timer), []);
+  // Without a mouse nothing moves away from the label, so it goes by itself.
+  useEffect(() => {
+    if (!author || author.field) return;
+    const t = setTimeout(() => setAuthor(undefined), 4000);
+    return () => clearTimeout(t);
+  }, [author]);
+  const authorCell = author && !menu && !editing && !moving && cellAt(author.id)?.cell;
+  const authorOf = authorCell ? authors(authorCell, author.field) : [];
+
   const closeMenu = () => {
     setMenu(undefined);
     setGhost(undefined);
   };
 
   const openMenu = (id: string, x: number, y: number) => {
-    if (!canWrite) return;
+    forget();
+    if (!canWrite) {
+      setAuthor({ id, x, y }); // no menu to show it in
+      return;
+    }
     finish();
     setGhost(undefined);
     setMenu({ id, x, y });
@@ -376,6 +410,18 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
               else if (compact) setReading(reading ? undefined : cell.id);
             }}
             onMenu={(x, y) => openMenu(cell.id, x, y)}
+            onPointerMoveCapture={(e) => {
+              if (e.pointerType !== "mouse" || e.buttons) return;
+              const box = e.currentTarget.getBoundingClientRect();
+              const x = (e.clientX - box.left) / scale + rect.x;
+              const y = (e.clientY - box.top) / scale + rect.y;
+              hoverOver(cell.id, inkAt(cell, rect, x, y), e.clientX, e.clientY);
+            }}
+            onPointerDownCapture={forget}
+            onMouseLeave={() => {
+              forget();
+              hover.current = undefined;
+            }}
             drag={
               canWrite && view.lines.length > 0 && !(compact && editing)
                 ? {
@@ -489,7 +535,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         <p className="hint">
           {canWrite
             ? "Tap a space to write in it. Hold it to add a row or column. Drag it to move it."
-            : "Tap a space to read it up close."}
+            : "Tap a space to read it up close. Hold it to see who wrote it."}
         </p>
       )}
 
@@ -505,6 +551,10 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
           y={menu.y - area.top}
           atBottom={compact}
           name={menuCell ? (menuCell.cell.title?.text ?? menuCell.cell.text?.text.split("\n")[0] ?? "Empty space") : "Line"}
+          about={
+            menuCell &&
+            !isEmpty(menuCell.cell) && <WrittenBy board={p.id} by={authors(menuCell.cell)} me={p.user.id} />
+          }
           items={
             menuCell
               ? items(menuCell)
@@ -512,6 +562,10 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
           }
           onClose={closeMenu}
         />
+      )}
+
+      {author && authorOf.length > 0 && (
+        <AuthorLabel x={author.x} y={author.y - area.top} board={p.id} by={authorOf} me={p.user.id} />
       )}
 
       {live.status === "connecting" && doc && <div className="notice">Reconnecting…</div>}
@@ -601,6 +655,8 @@ function Menu(p: {
   /** On phones it opens within reach of the thumb, not under the finger. */
   atBottom: boolean;
   name: string;
+  /** A line under the items, for what there is to know. */
+  about?: ReactNode;
   items: Item[];
   onClose(): void;
 }) {
@@ -662,6 +718,7 @@ function Menu(p: {
             {i.icon} {i.label}
           </button>
         ))}
+        {p.about && <p className="about">{p.about}</p>}
       </div>
     </div>
   );

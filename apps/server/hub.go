@@ -160,6 +160,16 @@ func (h *Hub) current(boardID string) ([]byte, error) {
 	return json.Marshal(doc)
 }
 
+// currentDoc is current as a copy that nobody else changes.
+func (h *Hub) currentDoc(boardID string) (*Doc, error) {
+	raw, err := h.current(boardID)
+	if err != nil {
+		return nil, err
+	}
+	d := &Doc{}
+	return d, json.Unmarshal(raw, d)
+}
+
 // changed has the room saved in the background. Changes made while a save is
 // running go together in the next one. Call it with the room locked.
 func (h *Hub) changed(r *Room) {
@@ -418,11 +428,7 @@ func (h *Hub) handle(r *Room, c *Client, op Op) {
 // broadcastInk sends only the writing that changed. That is what typing sends
 // several times a second.
 func (r *Room) broadcastInk(op Op) {
-	n, _ := r.doc.find(op.ID)
-	ink := n.Text
-	if op.Field == "title" {
-		ink = n.Title
-	}
+	ink := r.doc.ink(op.ID, op.Field)
 	patch, _ := json.Marshal(map[string]any{"t": "ink", "id": op.ID, "field": op.Field, "ink": ink})
 	var state []byte
 	for c := range r.clients {
@@ -467,7 +473,12 @@ func (r *Room) apply(c *Client, op Op) error {
 	case "split":
 		return r.doc.split(op.ID, op.Dir, op.Color)
 	case "write":
-		return r.doc.write(op.ID, op.Field, op.Text, op.Color)
+		old := r.doc.ink(op.ID, op.Field)
+		if err := r.doc.write(op.ID, op.Field, op.Text, op.Color); err != nil {
+			return err
+		}
+		r.doc.ink(op.ID, op.Field).sign(old, c.user.ID)
+		return nil
 	case "move":
 		return r.doc.move(op.ID, op.Pos)
 	case "eraseLine":

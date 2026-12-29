@@ -95,6 +95,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/boards/{id}", s.withBoard(true, s.deleteBoard))
 	mux.HandleFunc("PUT /api/boards/{id}/members", s.withBoard(true, s.putMember))
 	mux.HandleFunc("DELETE /api/boards/{id}/members/{email}", s.withBoard(true, s.deleteMember))
+	mux.HandleFunc("GET /api/boards/{id}/authors", s.withBoard(false, s.getAuthors))
 	mux.HandleFunc("GET /api/boards/{id}/activity", s.withBoard(true, s.getActivity))
 	mux.HandleFunc("GET /api/boards/{id}/live", s.live)
 	mux.HandleFunc("/api/", http.NotFound)

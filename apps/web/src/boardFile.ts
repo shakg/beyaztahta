@@ -25,10 +25,12 @@ export interface BoardFile {
   board: PlainNode;
 }
 
+const plainInk = (i?: Ink): Ink | undefined => i && { text: i.text, color: i.color };
+
 const plain = (n: Node): PlainNode =>
   n.dir
     ? { dir: n.dir, pos: n.pos, color: n.color, a: plain(n.a), b: plain(n.b) }
-    : { title: n.title && { ...n.title }, text: n.text && { ...n.text } };
+    : { title: plainInk(n.title), text: plainInk(n.text) };
 
 export function toJSON(root: Node, name: string): string {
   const file: BoardFile = { app: "beyaztahta", version: 1, name, board: plain(root) };

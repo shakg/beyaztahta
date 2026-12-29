@@ -18,6 +18,8 @@ export const COLORS: Color[] = ["black", "blue", "red", "green"];
 export interface Ink {
   text: string;
   color: Color;
+  /** Ids of the people who wrote it. "" stands for someone from before this was kept. */
+  by?: string[];
 }
 export interface Rect {
   x: number;
@@ -88,7 +90,7 @@ export function withInk(c: Cell, field: Field, ink?: Ink): Cell {
   return { ...c, [field]: ink?.text.trim() ? ink : undefined };
 }
 
-const sameInk = (a?: Ink, b?: Ink) => a?.text === b?.text && a?.color === b?.color;
+const sameInk = (a?: Ink, b?: Ink) => a?.text === b?.text && a?.color === b?.color && a?.by?.join() === b?.by?.join();
 
 function reuseNode(old: Node, next: Node): Node {
   if (!old.dir || !next.dir) {
