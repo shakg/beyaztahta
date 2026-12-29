@@ -24,12 +24,11 @@ import {
   type Rect,
   type Side,
 } from "./board";
-import { layout } from "./fit";
-import { Frame } from "./Frame";
+import { caretAt, layout } from "./fit";
+import { Frame, type Focus } from "./Frame";
 import { DeleteIcon, EraseIcon, GripIcon, LineIcon, TitleIcon } from "./icons";
 import { InkFilter, Writing, stroke, swipe } from "./Ink";
 import { useLive, type Op } from "./live";
-import { Composer, Spaces } from "./Phone";
 import { Settings } from "./Settings";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
@@ -82,6 +81,9 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const [menu, setMenu] = useState<MenuAt>();
   const [ghost, setGhost] = useState<Dir>();
   const [editing, setEditing] = useState<Editing>();
+  const [caret, setCaret] = useState(0);
+  /** The space someone who can only view is reading up close, on a phone. */
+  const [reading, setReading] = useState<string>();
   const [drag, setDrag] = useState<{ id: string; pos: number }>();
   const [moving, setMoving] = useState<Moving>();
   const [notice, setNotice] = useState<Notice>();
@@ -166,7 +168,9 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     finish();
     closeMenu();
     const ink = cell[field];
-    const next = { id: cell.id, field, text: ink?.text ?? "", color: ink?.color ?? color, at };
+    // On phones the board zooms in, so nothing stays where it was tapped.
+    const next = { id: cell.id, field, text: ink?.text ?? "", color: ink?.color ?? color, at: compact ? undefined : at };
+    setCaret(next.text.length);
     setColor(next.color);
     send({ t: "focus", id: cell.id });
     now.current = next;
@@ -295,18 +299,18 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     else send({ t: "place", id: m.id, to: m.drop.to, side: m.drop.side });
   };
 
-  const editor = (className: string, block?: { size: number }) =>
+  const editor = (block: { size: number }) =>
     editing && (
       <Editor
         key={`${editing.id}/${editing.field}`}
-        className={className}
         value={editing.text}
         at={editing.at}
         color={editing.color}
-        size={block?.size}
+        size={block.size}
         label={editing.field === "title" ? "Title" : "Writing on the board"}
         singleLine={editing.field === "title"}
         onType={type}
+        onCaret={setCaret}
         onMenu={(x, y) => openMenu(editing.id, x, y)}
         onDone={(e) => {
           const cell = cellAt(editing.id)?.cell;
@@ -365,12 +369,12 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
                     <path className={cell.title.color} d={stroke(cell.id, "h", 2, 8, l.underline, 4)} />
                   </svg>
                 )}
-                {mine === "title" && !compact && editor("inplace", l.title)}
+                {mine === "title" && editor(l.title)}
               </div>
             )}
             <div className="block" style={box(l.text)}>
               {cell.text && <Writing {...cell.text} size={l.text.size} seed={cell.id} />}
-              {mine === "text" && !compact && editor("inplace", l.text)}
+              {mine === "text" && editor(l.text)}
             </div>
           </div>
         );
@@ -393,11 +397,15 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             aria-label={cell.title?.text ?? cell.text?.text.slice(0, 80) ?? "Empty space"}
             aria-description={canWrite ? "Enter writes here. Right-click for more." : undefined}
             tabIndex={canWrite ? 0 : -1}
-            onMouseDown={(e) => busy && e.preventDefault()}
-            onPress={(x, y, box) => !busy && clickCell(cell, rect, (y - box.top) / scale + rect.y, { x, y })}
+            // On phones, going from one space to the next must not close the keyboard.
+            onMouseDown={(e) => (busy || (compact && editing)) && e.preventDefault()}
+            onPress={(x, y, box) => {
+              if (canWrite) clickCell(cell, rect, (y - box.top) / scale + rect.y, { x, y });
+              else if (compact) setReading(reading ? undefined : cell.id);
+            }}
             onMenu={(x, y) => openMenu(cell.id, x, y)}
             drag={
-              canWrite && view.lines.length > 0
+              canWrite && view.lines.length > 0 && !(compact && editing)
                 ? {
                     start: finish,
                     move: (x, y, box) => dragCell(cell.id, x, y, box, rect, scale),
@@ -456,24 +464,41 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
     </>
   );
 
-  // With the keyboard up there may be no room left for both the board and the writing.
-  const cramped = compact && editing !== undefined && area.height < (innerWidth > innerHeight * 1.25 ? 260 : 480);
+  // On a phone the whole board is too small to read, so it zooms in on one space.
+  const close = compact ? cellAt(editing?.id ?? reading ?? "") : undefined;
+  let focus: Focus | undefined = close && { rect: close.rect };
+  if (close && editing) {
+    const title = editing.field === "title";
+    const l = layout(close.cell, close.rect, title);
+    const block = title ? l.title : l.text;
+    focus = { rect: close.rect, size: block.size, caret: caretAt(editing.text, caret, block, title) };
+  }
 
   return (
     <main
-      className={`app${compact ? " compact" : ""}${compact && editing ? " writing" : ""}${cramped ? " cramped" : ""}`}
+      className={`app${compact ? " compact" : ""}${focus ? " close" : ""}`}
       style={{ height: area.height, top: area.top }}
     >
       <InkFilter />
       <Frame
         surface={surface}
         overlay={overlay}
+        focus={focus}
         tray={
           <Tray
             canWrite={canWrite}
             hint={!compact && view?.lines.length === 0 && !editing && !notice}
             color={color}
             people={people}
+            writing={
+              compact && editing
+                ? {
+                    field: editing.field,
+                    onField: (f) => close && write(close.cell, f),
+                    onDone: finish,
+                  }
+                : undefined
+            }
             self={me?.conn}
             onColor={takeMarker}
             onWipe={() => {
@@ -488,25 +513,12 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         }
       />
 
-      {compact && view && !editing && (
-        <Spaces
-          cells={view.cells}
-          canWrite={canWrite}
-          onWrite={(cell) => write(cell, "text")}
-          onMenu={(id) => openMenu(id, 0, 0)}
-        />
-      )}
-      {compact && editing && (
-        <Composer
-          field={editing.field}
-          onField={(f) => {
-            const cell = cellAt(editing.id)?.cell;
-            if (cell) write(cell, f);
-          }}
-          onDone={finish}
-        >
-          {editor("composer")}
-        </Composer>
+      {compact && !focus && (
+        <p className="hint">
+          {canWrite
+            ? "Tap a space to write in it. Hold it to add a row or column. Drag it to move it."
+            : "Tap a space to read it up close."}
+        </p>
       )}
 
       {moving && (
@@ -781,7 +793,6 @@ function Pressable({ onPress, onMenu, drag, ...rest }: PressProps) {
 }
 
 function Editor(p: {
-  className: string;
   value: string;
   at?: { x: number; y: number };
   color: Color;
@@ -789,6 +800,7 @@ function Editor(p: {
   label: string;
   singleLine: boolean;
   onType(text: string): boolean;
+  onCaret(pos: number): void;
   onMenu(x: number, y: number): void;
   onDone(how: "enter" | "leave"): void;
 }) {
@@ -797,7 +809,6 @@ function Editor(p: {
   useEffect(() => {
     const el = ref.current!;
     el.focus({ preventScroll: true });
-    // On phones the editor is not where the tap was, so this finds nothing there.
     const hit = p.at && document.caretPositionFromPoint?.(p.at.x, p.at.y);
     const spot = hit && hit.offsetNode === el ? hit.offset : el.value.length;
     el.setSelectionRange(spot, spot);
@@ -806,20 +817,24 @@ function Editor(p: {
   return (
     <textarea
       ref={ref}
-      className={`hand ${p.className} ${p.color}`}
+      className={`hand inplace ${p.color}`}
       style={{ fontSize: p.size }}
       value={p.value}
       rows={p.singleLine ? 1 : undefined}
       aria-label={p.label}
-      placeholder={p.className === "composer" ? p.label : undefined}
       spellCheck={false}
       autoComplete="off"
-      onSelect={(e) => (caret.current = e.currentTarget.selectionStart)}
+      onSelect={(e) => {
+        caret.current = e.currentTarget.selectionStart;
+        // The end that moves: where a selection is being pulled to.
+        p.onCaret(e.currentTarget.selectionDirection === "backward" ? caret.current : e.currentTarget.selectionEnd);
+      }}
       onChange={(e) => {
         const el = e.currentTarget;
         const back = caret.current;
         const text = p.singleLine ? el.value.replace(/\n/g, " ") : el.value;
-        if (!p.onType(text)) requestAnimationFrame(() => el.setSelectionRange(back, back));
+        if (p.onType(text)) p.onCaret(el.selectionEnd);
+        else requestAnimationFrame(() => el.setSelectionRange(back, back));
       }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
@@ -834,7 +849,6 @@ function Editor(p: {
       }}
       onBlur={() => p.onDone("leave")}
       onContextMenu={(e) => {
-        if (p.className === "composer") return;
         e.preventDefault();
         p.onMenu(e.clientX, e.clientY);
       }}

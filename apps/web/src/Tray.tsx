@@ -1,4 +1,4 @@
-import { COLORS, type Color } from "./board";
+import { COLORS, type Color, type Field } from "./board";
 import { GearIcon } from "./icons";
 import type { Person } from "./live";
 
@@ -25,6 +25,8 @@ interface Props {
   color: Color;
   people: Person[];
   self?: string;
+  /** On phones, while writing: choose the title or the text, and finish. */
+  writing?: { field: Field; onField(f: Field): void; onDone(): void };
   onColor(c: Color): void;
   onWipe(): void;
   onSettings(): void;
@@ -35,7 +37,6 @@ const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
 /** The ledge under the board: markers, eraser, who is here, settings. */
 export function Tray(p: Props) {
-  const shown = p.people.slice(0, 5);
   return (
     <>
       {p.canWrite ? (
@@ -55,30 +56,61 @@ export function Tray(p: Props) {
               <i className="cap" />
             </button>
           ))}
-          <button className="eraser" aria-label="Wipe the board" title="Wipe the board" onClick={p.onWipe}>
-            <i />
-          </button>
+          {!p.writing && (
+            <button className="eraser" aria-label="Wipe the board" title="Wipe the board" onClick={p.onWipe}>
+              <i />
+            </button>
+          )}
         </div>
       ) : (
         <span className="traynote">You can view this board</span>
       )}
       {p.hint && <span className="traynote">Click the board to write. Right-click to add a row or column.</span>}
-      <div className="people">
-        {shown.map((m) => (
-          <span
-            key={m.conn}
-            className="magnet"
-            style={{ background: magnetColor(m.name) }}
-            title={m.conn === p.self ? `${m.name} (you)` : m.name}
-          >
-            {initials(m.name)}
-          </span>
-        ))}
-        {p.people.length > shown.length && <span className="more">+{p.people.length - shown.length}</span>}
-        <button className="gear" aria-label="Settings and sharing" title="Settings and sharing" onClick={p.onSettings}>
-          <GearIcon />
-        </button>
-      </div>
+      {p.writing ? <WritingButtons {...p.writing} /> : <People {...p} />}
     </>
+  );
+}
+
+function WritingButtons(p: NonNullable<Props["writing"]>) {
+  return (
+    <div className="writingbar">
+      <div className="fields" role="group" aria-label="What to write">
+        {(["title", "text"] as const).map((f) => (
+          <button
+            key={f}
+            aria-pressed={p.field === f}
+            onMouseDown={keepFocus}
+            onClick={() => p.field !== f && p.onField(f)}
+          >
+            {f === "title" ? "Title" : "Text"}
+          </button>
+        ))}
+      </div>
+      <button className="primary" onMouseDown={keepFocus} onClick={p.onDone}>
+        Done
+      </button>
+    </div>
+  );
+}
+
+function People(p: Props) {
+  const shown = p.people.slice(0, 5);
+  return (
+    <div className="people">
+      {shown.map((m) => (
+        <span
+          key={m.conn}
+          className="magnet"
+          style={{ background: magnetColor(m.name) }}
+          title={m.conn === p.self ? `${m.name} (you)` : m.name}
+        >
+          {initials(m.name)}
+        </span>
+      ))}
+      {p.people.length > shown.length && <span className="more">+{p.people.length - shown.length}</span>}
+      <button className="gear" aria-label="Settings and sharing" title="Settings and sharing" onClick={p.onSettings}>
+        <GearIcon />
+      </button>
+    </div>
   );
 }

@@ -19,10 +19,7 @@ export async function loadHandwriting() {
   cache = new Map();
 }
 
-function measure(text: string, size: number, width: number | null): number {
-  const key = `${size}|${width}|${text}`;
-  const known = cache.get(key);
-  if (known !== undefined) return known;
+function rule(size: number, width: number | null): HTMLDivElement {
   if (!ruler) {
     ruler = document.createElement("div");
     ruler.className = "hand ruler";
@@ -36,12 +33,29 @@ function measure(text: string, size: number, width: number | null): number {
   ruler.style.fontSize = `${size}px`;
   ruler.style.width = width === null ? "max-content" : `${width}px`;
   ruler.style.whiteSpace = width === null ? "pre" : "pre-wrap";
+  return ruler;
+}
+
+function measure(text: string, size: number, width: number | null): number {
+  const key = `${size}|${width}|${text}`;
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const ruler = rule(size, width);
   // A trailing newline takes up a line in the editor but not in a div.
   ruler.textContent = text.endsWith("\n") || text === "" ? `${text}x` : text;
   const box = width === null ? ruler.offsetWidth : ruler.offsetHeight;
   if (cache.size > 3000) cache.clear();
   cache.set(key, box);
   return box;
+}
+
+/** Where the caret stands in a block of writing, in board units. */
+export function caretAt(text: string, pos: number, block: Block, singleLine: boolean): Rect {
+  const ruler = rule(block.size, singleLine ? null : block.w);
+  const mark = document.createElement("span");
+  ruler.replaceChildren(text.slice(0, pos), mark, `${text.slice(pos)}\u200b`);
+  const at = { x: block.x + mark.offsetLeft, y: block.y + mark.offsetTop };
+  return { ...at, w: 2, h: block.size * 1.16 };
 }
 
 export interface Block extends Rect {
