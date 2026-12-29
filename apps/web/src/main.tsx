@@ -8,6 +8,7 @@ import { api, type Session } from "./api";
 import { Board } from "./Board";
 import { loadHandwriting } from "./fit";
 import { SignIn } from "./SignIn";
+import { firstSession } from "./start";
 
 function App() {
   const [session, setSession] = useState<Session>();
@@ -15,7 +16,7 @@ function App() {
 
   const load = useCallback(async () => {
     try {
-      const [s] = await Promise.all([api<Session>("GET", "/api/session"), loadHandwriting()]);
+      const [s] = await Promise.all([firstSession() ?? api<Session>("GET", "/api/session"), loadHandwriting()]);
       if (s.user && s.last && !location.pathname.startsWith("/b/")) {
         history.replaceState(null, "", `/b/${s.last}`);
       }

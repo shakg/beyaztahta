@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
@@ -8,19 +9,19 @@ const server = "http://localhost:8080";
 const compress: Plugin = {
   name: "compress",
   apply: "build",
-  enforce: "post",
-  generateBundle(_, bundle) {
-    for (const [name, file] of Object.entries(bundle)) {
-      if (!/\.(js|css|svg)$/.test(name)) continue;
-      const raw = Buffer.from(file.type === "chunk" ? file.code : file.source);
-      const br = brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } });
-      this.emitFile({ type: "asset", fileName: `${name}.br`, source: br });
-      this.emitFile({ type: "asset", fileName: `${name}.gz`, source: gzipSync(raw, { level: 9 }) });
+  // Only now are the files final: Vite still changes the scripts in generateBundle.
+  writeBundle({ dir }, bundle) {
+    for (const name of Object.keys(bundle)) {
+      if (!/\.(js|css)$/.test(name)) continue;
+      const path = `${dir}/${name}`;
+      const raw = readFileSync(path);
+      writeFileSync(`${path}.br`, brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
+      writeFileSync(`${path}.gz`, gzipSync(raw, { level: 9 }));
     }
   },
 };
 
-/** Has the page ask for the fonts right away, not once the script gets to them. */
+/** Has the page ask for the handwriting right away: the board waits for it. */
 const preloadFonts: Plugin = {
   name: "preload-fonts",
   apply: "build",
@@ -28,7 +29,7 @@ const preloadFonts: Plugin = {
     order: "post",
     handler: (_, ctx) =>
       Object.keys(ctx.bundle ?? {})
-        .filter((name) => /(caveat-brush-latin|sans-latin-wght).*\.woff2$/.test(name))
+        .filter((name) => /caveat-brush-latin.*\.woff2$/.test(name))
         .map((name) => ({
           tag: "link",
           attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: true, href: `/${name}` },

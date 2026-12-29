@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   H,
   MAX_TEXT,
@@ -29,7 +29,6 @@ import { Frame, type Focus } from "./Frame";
 import { DeleteIcon, EraseIcon, GripIcon, LineIcon, TitleIcon } from "./icons";
 import { InkFilter, Writing, stroke, swipe } from "./Ink";
 import { useLive, type Op } from "./live";
-import { Settings } from "./Settings";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
 import type { Session, User } from "./api";
@@ -42,6 +41,16 @@ const LINE_FOR: Record<"row" | "column", Dir> = { row: "v", column: "h" };
 const nameFor = (dir: Dir) => (LINE_FOR.row === dir ? "row" : "column");
 
 const FULL = "This space is full. Erase something first.";
+
+const loadSettings = () => import("./Settings");
+const Settings = lazy(async () => {
+  try {
+    return { default: (await loadSettings()).Settings };
+  } catch {
+    location.reload(); // the app was updated since this page was opened
+    return new Promise<never>(() => {});
+  }
+});
 
 /** What to call something that can be undone, when it isn't an erase. */
 const DONE: Record<string, string | undefined> = { place: "Moved." };
@@ -112,6 +121,11 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const { doc, me, people, send } = live;
   const ready = live.status === "open";
   const canWrite = ready && me !== undefined && me.role !== "viewer";
+
+  // Settings aren't needed to show the board, so they come after it.
+  useEffect(() => {
+    if (ready) loadSettings().catch(() => undefined);
+  }, [ready]);
 
   useEffect(() => {
     if (!notice) return;
@@ -486,8 +500,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         focus={focus}
         tray={
           <Tray
-            canWrite={canWrite}
-            hint={!compact && view?.lines.length === 0 && !editing && !notice}
+            canWrite={me !== undefined && me.role !== "viewer"}
+            hint={canWrite && !compact && view?.lines.length === 0 && !editing && !notice}
             color={color}
             people={people}
             writing={
@@ -503,7 +517,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             onColor={takeMarker}
             onWipe={() => {
               finish();
-              setDialog("wipe");
+              if (canWrite) setDialog("wipe");
             }}
             onSettings={() => {
               finish();
@@ -542,7 +556,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         />
       )}
 
-      {!ready && doc && <div className="notice">Reconnecting…</div>}
+      {live.status === "connecting" && doc && <div className="notice">Reconnecting…</div>}
       {ready && notice && (
         <div className="notice" role="status">
           {notice.text}
@@ -560,15 +574,17 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
       )}
 
       {dialog === "settings" && (
-        <Settings
-          boardId={p.id}
-          user={p.user}
-          session={p.session}
-          role={me?.role}
-          doc={doc}
-          onChange={p.onSessionChange}
-          onClose={() => setDialog(undefined)}
-        />
+        <Suspense>
+          <Settings
+            boardId={p.id}
+            user={p.user}
+            session={p.session}
+            role={me?.role}
+            doc={doc}
+            onChange={p.onSessionChange}
+            onClose={() => setDialog(undefined)}
+          />
+        </Suspense>
       )}
       {dialog === "wipe" && (
         <Dialog label="Wipe the board" onClose={() => setDialog(undefined)}>

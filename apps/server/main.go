@@ -2,6 +2,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -120,21 +122,27 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"user": nil, "google": s.cfg.GoogleID != "", "dev": s.cfg.DevLogin, "pages": s.cfg.Operator != ""}
 	u, err := s.user(r)
-	if err != nil && !errors.Is(err, errNotFound) {
-		serverError(w, err)
-		return
+	if err == nil || errors.Is(err, errNotFound) {
+		var out map[string]any
+		if out, err = s.sessionInfo(u, err == nil); err == nil {
+			writeJSON(w, out)
+			return
+		}
 	}
-	if err == nil {
+	serverError(w, err)
+}
+
+func (s *Server) sessionInfo(u *User, signedIn bool) (map[string]any, error) {
+	out := map[string]any{"user": nil, "google": s.cfg.GoogleID != "", "dev": s.cfg.DevLogin, "pages": s.cfg.Operator != ""}
+	if signedIn {
 		boards, last, err := s.store.boards(u)
 		if err != nil {
-			serverError(w, err)
-			return
+			return nil, err
 		}
 		out["user"], out["boards"], out["last"] = u, boards, last
 	}
-	writeJSON(w, out)
+	return out, nil
 }
 
 type boardHandler func(http.ResponseWriter, *http.Request, *Board)
@@ -338,8 +346,67 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, filepath.Join(s.cfg.WebDir, "index.html"))
+	s.app(w, r)
+}
+
+const appRoot = `<div id="root"></div>`
+
+// app serves index.html with what the app would otherwise have to ask for: who
+// is signed in, and the board they are opening.
+func (s *Server) app(w http.ResponseWriter, r *http.Request) {
+	page, err := os.ReadFile(filepath.Join(s.cfg.WebDir, "index.html"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if start, err := s.start(r); err != nil {
+		log.Printf("error: %v", err) // the app asks again and shows the problem
+	} else {
+		// Marshal escapes <, so the data can't end the script element.
+		data := append([]byte(appRoot+`<script type="application/json" id="start">`), start...)
+		page = bytes.Replace(page, []byte(appRoot), append(data, "</script>"...), 1)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept-Encoding")
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Write(page)
+		return
+	}
+	w.Header().Set("Content-Encoding", "gzip")
+	z := gzip.NewWriter(w)
+	defer z.Close()
+	z.Write(page)
+}
+
+func (s *Server) start(r *http.Request) ([]byte, error) {
+	u, err := s.user(r)
+	signedIn := err == nil
+	if err != nil && !errors.Is(err, errNotFound) {
+		return nil, err
+	}
+	session, err := s.sessionInfo(u, signedIn)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"session": session}
+	if signedIn {
+		id, ok := strings.CutPrefix(r.URL.Path, "/b/")
+		if !ok {
+			id = session["last"].(string)
+		}
+		b, err := s.store.board(id, u)
+		if err == nil {
+			var doc json.RawMessage
+			if doc, err = s.hub.current(id); err == nil {
+				out["board"] = map[string]any{"id": id, "name": b.Name, "role": b.Role, "doc": doc}
+			}
+		}
+		if err != nil && !errors.Is(err, errNotFound) {
+			return nil, err
+		}
+	}
+	return json.Marshal(out)
 }
 
 // serveCompressed prefers the .br or .gz copy that the web build puts next to a file.
