@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { replace, withInk, type Color, type Dir, type Doc, type Field, type Side } from "./board";
+import type { BoardFile } from "./boardFile";
 
 export type Role = "owner" | "editor" | "viewer";
 
@@ -16,6 +17,7 @@ export type Op =
   | { t: "move"; id: string; pos: number }
   | { t: "place"; id: string; to: string; side: Side }
   | { t: "eraseLine" | "eraseCell" | "deleteCell"; id: string }
+  | { t: "import"; root: BoardFile["board"] }
   | { t: "wipe" | "undo" };
 
 export interface Refusal {

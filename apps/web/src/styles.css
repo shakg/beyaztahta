@@ -803,6 +803,15 @@ a.primary,
   display: flex;
   gap: 8px;
 }
+.transfer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.transfer button:nth-child(4) {
+  margin-left: auto;
+}
 .sheet ul {
   list-style: none;
   margin: 12px 0 0;
@@ -921,6 +930,9 @@ a.primary,
   text-decoration: none;
 }
 @media (max-width: 480px) {
+  .transfer button:nth-child(4) {
+    margin-left: 0;
+  }
   .invite {
     flex-wrap: wrap;
   }
