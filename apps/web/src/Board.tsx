@@ -397,7 +397,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
             aria-label={cell.title?.text ?? cell.text?.text.slice(0, 80) ?? "Empty space"}
             aria-description={canWrite ? "Enter writes here. Right-click for more." : undefined}
             tabIndex={canWrite ? 0 : -1}
-            // On phones, going from one space to the next must not close the keyboard.
+            // On phones, going from one space to the next should keep the keyboard up.
             onMouseDown={(e) => (busy || (compact && editing)) && e.preventDefault()}
             onPress={(x, y, box) => {
               if (canWrite) clickCell(cell, rect, (y - box.top) / scale + rect.y, { x, y });
