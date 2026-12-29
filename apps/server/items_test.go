@@ -167,3 +167,34 @@ func TestNoteAuthors(t *testing.T) {
 		t.Fatalf("by %v, names %v", by, names)
 	}
 }
+
+func TestResizeItem(t *testing.T) {
+	d := newDoc()
+	must(t, d.stick(testNote, "note", "pink", 1700, 700))
+	must(t, d.resize(testNote, 400, 1700, 700))
+	if i := d.item(testNote); i.Size != 400 || i.X != 1600 || i.Y != 600 {
+		t.Fatalf("it should stay on the board: %+v", i)
+	}
+	must(t, d.shift(testNote, 5000, 0))
+	if i := d.item(testNote); i.X != 1600 {
+		t.Fatalf("moving forgot the size: %+v", i)
+	}
+	for size, want := range map[float64]float64{-5: minNote, 0: minNote, 1e9: maxSize} {
+		must(t, d.resize(testNote, size, 0, 0))
+		if got := d.item(testNote).Size; got != want {
+			t.Errorf("size %v became %v", size, got)
+		}
+	}
+	if d.resize(testNote, math.NaN(), 0, 0) == nil || d.resize(testNote, 200, math.NaN(), 0) == nil || d.resize("other001", 200, 0, 0) != errGone {
+		t.Fatal("accepted bad input")
+	}
+	if d.item(testNote).Size == 200 {
+		t.Fatal("a refused resize changed the size")
+	}
+
+	copied, err := importDoc(&Node{}, []*Item{{Kind: "star", Size: 9999, X: 1900}, {Kind: "star"}})
+	must(t, err)
+	if big, usual := copied.Items[0], copied.Items[1]; big.Size != maxSize || big.X != boardW-maxSize || usual.Size != 0 {
+		t.Fatalf("bad import: %+v %+v", big, usual)
+	}
+}

@@ -34,7 +34,8 @@ type Op struct {
 	Side  string  `json:"side"` // place: left, right, top, bottom or swap
 	Kind  string  `json:"kind"` // stick: what to put on the board
 	Paper string  `json:"paper"`
-	X     float64 `json:"x"` // stick and shift: the top left corner
+	Size  float64 `json:"size"` // resize
+	X     float64 `json:"x"`    // stick, shift and resize: the top left corner
 	Y     float64 `json:"y"`
 	Style *Style  `json:"style"` // style: the new look. No id means every cell.
 }
@@ -456,7 +457,7 @@ func (r *Room) broadcastInk(op Op) {
 
 func (r *Room) apply(c *Client, op Op) error {
 	switch op.T {
-	case "split", "write", "eraseCell", "deleteCell", "shift", "peel":
+	case "split", "write", "eraseCell", "deleteCell", "shift", "resize", "peel":
 		if name := r.writer(op.ID, c); name != "" {
 			return opError(name + " is writing here.")
 		}
@@ -519,6 +520,8 @@ func (r *Room) apply(c *Client, op Op) error {
 		return r.doc.stick(op.ID, op.Kind, op.Paper, op.X, op.Y)
 	case "shift":
 		return r.doc.shift(op.ID, op.X, op.Y)
+	case "resize":
+		return r.doc.resize(op.ID, op.Size, op.X, op.Y)
 	case "peel":
 		return r.doc.peel(op.ID)
 	case "wipe":

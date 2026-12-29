@@ -2,7 +2,7 @@ import latin from "./fonts/caveat-brush-latin.woff2?url";
 import latinExt from "./fonts/caveat-brush-latin-ext.woff2?url";
 import { COLORS, H, W, place, type Doc, type Ink } from "./board";
 import { layout, layoutNote, type Block } from "./fit";
-import { boxOf, drawing, sizeOf, tilt } from "./items";
+import { NOTE, boxOf, drawing, sizeOf, tilt } from "./items";
 import { drift, stroke, swipe } from "./Ink";
 
 // The board as a picture that needs nothing else: the handwriting is inside the
@@ -144,10 +144,10 @@ export async function toSVG(doc: Doc, name: string): Promise<string> {
 
   const stuck = (doc.items ?? [])
     .map((i) => {
-      const size = sizeOf(i.kind);
+      const size = sizeOf(i);
       const turn = `translate(${i.x} ${i.y}) rotate(${tilt(i).toFixed(2)} ${size / 2} ${size / 2})`;
       const words = i.text ? writing(i.text, layoutNote(i.text.text), i.id, false) : "";
-      return `<g transform="${turn}"><g transform="scale(${size / boxOf(i)})">${drawing(i)}</g>${words}</g>`;
+      return `<g transform="${turn}"><g transform="scale(${size / boxOf(i)})">${drawing(i)}</g>${words && `<g transform="scale(${size / NOTE})">${words}</g>`}</g>`;
     })
     .join("\n");
 

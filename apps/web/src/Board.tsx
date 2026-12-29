@@ -28,11 +28,11 @@ import {
 import { AuthorLabel, HOVER, WrittenBy, authors } from "./Author";
 import { caretAt, inkAt, layout, layoutNote } from "./fit";
 import { Frame, type Focus } from "./Frame";
-import { DeleteIcon, EraseIcon, GripIcon, LineIcon, PencilIcon, StickerIcon, TextIcon, TitleIcon } from "./icons";
+import { DeleteIcon, EraseIcon, GripIcon, LineIcon, MinusIcon, PencilIcon, PlusIcon, StickerIcon, TextIcon, TitleIcon } from "./icons";
 import { InkFilter } from "./Ink";
-import { MAX_ITEMS, MAX_NOTE, itemRect, nameOf, newId, sizeOf, within, type Item as Thing, type Look } from "./items";
+import { MAX_ITEMS, MAX_NOTE, NOTE, fitSize, itemRect, nameOf, newId, sizeOf, step, within, type Item as Thing, type Look } from "./items";
 import { useLive, type Op } from "./live";
-import { Sheet, Stamp, useEscape } from "./Sticky";
+import { Corner, Sheet, Stamp, useEscape } from "./Sticky";
 import { Stroke, Surface } from "./Surface";
 import { TextLook } from "./TextLook";
 import { Tray } from "./Tray";
@@ -111,9 +111,12 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   const [moving, setMoving] = useState<Moving>();
   const [sheet, setSheet] = useState<SheetAt>();
   const [holding, setHolding] = useState<Look>();
-  const [carrying, setCarrying] = useState<{ id: string; x: number; y: number }>();
+  /** An item being dragged, or pulled to another size. */
+  const [carrying, setCarrying] = useState<{ id: string; x: number; y: number; size?: number }>();
   /** Where in the item it was grabbed. */
   const grab = useRef({ x: 0, y: 0 });
+  /** How large it was when its corner was grabbed. */
+  const pulled = useRef(0);
   const [notice, setNotice] = useState<Notice>();
   /** Whose writing to tell about, and where on the screen. */
   const [author, setAuthor] = useState<{ id: string; field?: Field; x: number; y: number }>();
@@ -170,7 +173,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
 
   const items = useMemo(() => {
     let list = doc?.items;
-    if (carrying) list = list?.map((i) => (i.id === carrying.id ? { ...i, x: carrying.x, y: carrying.y } : i));
+    if (carrying) list = list?.map((i) => (i.id === carrying.id ? { ...i, ...carrying } : i));
     if (editing) list = list?.map((i) => (i.id === editing.id ? { ...i, text: editing } : i));
     return list;
   }, [doc?.items, carrying, editing]);
@@ -319,16 +322,21 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
       return;
     }
     const id = newId();
-    send({ t: "stick", id, ...look, ...within(look.kind, x, y) });
+    send({ t: "stick", id, ...look, ...within(look, x, y) });
     if (look.kind !== "note") return;
     setHolding(undefined); // one at a time: a post-it is there to be written on
     writeOn(id, "text");
   };
   const stickAround = (look: Look, x: number, y: number) => {
-    const half = sizeOf(look.kind) / 2;
+    const half = sizeOf(look) / 2;
     stick(look, x - half, y - half);
   };
   useEscape(holding !== undefined, () => setHolding(undefined));
+
+  const resize = (i: Thing, by: 1 | -1) => {
+    const next = step(i, by);
+    if (next.size !== sizeOf(i)) send({ t: "resize", id: i.id, ...next });
+  };
 
   const thingItems = (i: Thing): Item[] => [
     ...(i.kind === "note"
@@ -542,8 +550,8 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
         .map(({ item, layer }) => {
           const note = item.kind === "note";
           // Large enough for a finger, even if the board is small.
-          const size = Math.max(sizeOf(item.kind) * scale, compact ? 36 : 0);
-          const off = (size - sizeOf(item.kind) * scale) / 2;
+          const size = Math.max(sizeOf(item) * scale, compact ? 36 : 0);
+          const off = (size - sizeOf(item) * scale) / 2;
           const style = { left: item.x * scale - off, top: item.y * scale - off, width: size, height: size, zIndex: 2 + layer };
           if (editing?.id === item.id) {
             const l = layoutNote(editing.text);
@@ -554,7 +562,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
                 style={style}
                 onMouseDown={(e) => !(e.target instanceof HTMLTextAreaElement) && e.preventDefault()}
               >
-                <div className="zoomed" style={{ transform: `scale(${scale})` }}>
+                <div className="zoomed" style={{ transform: `scale(${(scale * sizeOf(item)) / NOTE})` }}>
                   <div className="block" style={{ left: l.x, top: l.y, width: l.w, height: l.h }}>
                     {editor(l)}
                   </div>
@@ -570,7 +578,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
               style={style}
               role="group"
               aria-label={`${nameOf(item)}${item.text ? `: ${item.text.text}` : ""}`}
-              aria-description={canWrite ? "Arrow keys move it, Delete removes it." : undefined}
+              aria-description={canWrite ? "Arrow keys move it, plus and minus resize it, Delete removes it." : undefined}
               tabIndex={canWrite ? 0 : -1}
               onMouseDown={(e) => compact && editing && e.preventDefault()}
               onPress={(x, y) => {
@@ -598,7 +606,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
                       },
                       move: (x, y) => {
                         const p = toBoard(x, y);
-                        setCarrying({ id: item.id, ...within(item.kind, p.x - grab.current.x, p.y - grab.current.y) });
+                        setCarrying({ id: item.id, ...within(item, p.x - grab.current.x, p.y - grab.current.y) });
                       },
                       end: () => {
                         if (carrying) send({ t: "shift", ...carrying });
@@ -613,7 +621,9 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
                 const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] ?? [0, 0];
                 if (dx || dy) {
                   e.preventDefault();
-                  send({ t: "shift", id: item.id, ...within(item.kind, item.x + dx * 20, item.y + dy * 20) });
+                  send({ t: "shift", id: item.id, ...within(item, item.x + dx * 20, item.y + dy * 20) });
+                } else if (!e.ctrlKey && !e.metaKey && ["+", "=", "-"].includes(e.key)) {
+                  resize(item, e.key === "-" ? -1 : 1);
                 } else if (e.key === "Delete" || e.key === "Backspace") {
                   send({ t: "peel", id: item.id });
                 } else if (e.key === "Enter") {
@@ -625,6 +635,25 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
               }}
             >
               {writer && <span className="writer">{writer.name} is writing</span>}
+              {canWrite && !compact && !writer && (
+                <Corner
+                  onStart={() => {
+                    finish();
+                    grab.current = { x: item.x, y: item.y };
+                    pulled.current = sizeOf(item);
+                  }}
+                  onPull={(by) => {
+                    const size = fitSize(item, pulled.current + by / scale);
+                    const { x, y } = grab.current;
+                    setCarrying({ id: item.id, size, ...within({ kind: item.kind, size }, x, y) });
+                  }}
+                  onEnd={() => {
+                    if (carrying?.size) send({ t: "resize", ...carrying, size: carrying.size });
+                    setCarrying(undefined);
+                  }}
+                  onCancel={() => setCarrying(undefined)}
+                />
+              )}
             </Pressable>
           );
         })}
@@ -671,7 +700,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   let focus: Focus | undefined = close && { rect: close.rect };
   if (closeNote) {
     const r = itemRect(closeNote);
-    focus = { rect: { x: r.x - 15, y: r.y - 15, w: r.w + 30, h: r.h + 30 } };
+    focus = { rect: { x: r.x - 15, y: r.y - 15, w: r.w + 30, h: r.h + 30 }, most: Math.max(1, NOTE / r.w) };
   } else if (close && editing) {
     const title = editing.field === "title";
     const l = layout(close.cell, close.rect, editing.field);
@@ -782,6 +811,7 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
                 ? thingItems(menuItem)
                 : [{ icon: <EraseIcon />, label: "Erase line", run: () => askErase(menu.id) }]
           }
+          resize={menuItem && ((by) => resize(menuItem, by))}
           onClose={closeMenu}
         />
       )}
@@ -963,9 +993,11 @@ interface MenuProps extends Omit<Parameters<typeof Popup>[0], "children"> {
   items: Item[];
   /** A line under the items, for what there is to know. */
   about?: ReactNode;
+  /** For things with a size. The menu stays open meanwhile. */
+  resize?(by: 1 | -1): void;
 }
 
-function Menu({ items, about, ...p }: MenuProps) {
+function Menu({ items, about, resize, ...p }: MenuProps) {
   const pressed = useRef(false);
   return (
     <Popup {...p} onPointerDown={() => (pressed.current = true)}>
@@ -987,6 +1019,21 @@ function Menu({ items, about, ...p }: MenuProps) {
           {i.icon} {i.label}
         </button>
       ))}
+      {resize && (
+        <div className="stepper" role="group" aria-label="Size">
+          <span>Size</span>
+          {([-1, 1] as const).map((by) => (
+            <button
+              key={by}
+              role="menuitem"
+              aria-label={by < 0 ? "Smaller" : "Larger"}
+              onClick={(e) => (e.detail === 0 || pressed.current) && resize(by)}
+            >
+              {by < 0 ? <MinusIcon /> : <PlusIcon />}
+            </button>
+          ))}
+        </div>
+      )}
       {about && <p className="about">{about}</p>}
     </Popup>
   );

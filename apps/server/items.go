@@ -14,7 +14,11 @@ import (
 const (
 	kindNote    = "note"
 	noteSize    = 200.0
-	stickerSize = 120.0
+	stickerSize = 120.0 // both are what they start at
+
+	minNote    = 120.0
+	minSticker = 60.0
+	maxSize    = 600.0
 
 	maxItems = 100
 	maxNote  = 200
@@ -38,18 +42,39 @@ type Item struct {
 	Kind  string  `json:"kind"` // "note", or the name of a sticker
 	X     float64 `json:"x"`
 	Y     float64 `json:"y"`
+	Size  float64 `json:"size,omitempty"`  // width and height, 0 for the usual size
 	Paper string  `json:"paper,omitempty"` // notes only
 	Text  *Ink    `json:"text,omitempty"`  // notes only
+}
+
+func (i *Item) size() float64 {
+	switch {
+	case i.Size != 0:
+		return i.Size
+	case i.Kind == kindNote:
+		return noteSize
+	}
+	return stickerSize
+}
+
+// scale changes the size, as far as that goes.
+func (i *Item) scale(size float64) error {
+	if math.IsNaN(size) || math.IsInf(size, 0) {
+		return errBadOp
+	}
+	least := minSticker
+	if i.Kind == kindNote {
+		least = minNote
+	}
+	i.Size = math.Round(math.Min(math.Max(size, least), maxSize))
+	return nil
 }
 
 func (i *Item) put(x, y float64) error {
 	if math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(y) || math.IsInf(y, 0) {
 		return errBadOp
 	}
-	size := stickerSize
-	if i.Kind == kindNote {
-		size = noteSize
-	}
+	size := i.size()
 	i.X = math.Round(math.Min(math.Max(x, 0), boardW-size))
 	i.Y = math.Round(math.Min(math.Max(y, 0), boardH-size))
 	return nil
@@ -101,6 +126,23 @@ func (d *Doc) shift(id string, x, y float64) error {
 		return err
 	}
 	d.Items = append(slices.DeleteFunc(d.Items, func(o *Item) bool { return o == i }), i)
+	return nil
+}
+
+// resize also places the item, which may have to make way for the edge of the board.
+func (d *Doc) resize(id string, size, x, y float64) error {
+	i := d.item(id)
+	if i == nil {
+		return errGone
+	}
+	next := *i
+	if err := next.scale(size); err != nil {
+		return err
+	}
+	if err := next.put(x, y); err != nil {
+		return err
+	}
+	*i = next
 	return nil
 }
 
@@ -168,6 +210,9 @@ func importedItems(in []*Item) ([]*Item, error) {
 			return nil, err
 		}
 		c := &Item{ID: randomID(6), Kind: i.Kind, Paper: i.Paper, Text: text}
+		if i.Size != 0 && c.scale(i.Size) != nil {
+			return nil, errBadFile
+		}
 		if c.put(i.X, i.Y) != nil {
 			return nil, errBadFile
 		}
