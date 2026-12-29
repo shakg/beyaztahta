@@ -323,8 +323,35 @@ button {
   font-weight: 550;
   text-align: left;
 }
-.compact .menu button {
-  height: 46px;
+.menu.low {
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  max-width: 440px;
+  max-height: calc(100% - 16px);
+  margin: 0 auto;
+  padding: 8px;
+  border-radius: 14px;
+  overflow-y: auto;
+  animation: rise 0.16s ease-out;
+}
+.menu.low button {
+  height: 50px;
+  gap: 14px;
+  font-size: 17px;
+}
+.menuname {
+  margin: 6px 10px 8px;
+  color: #c3cacd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@keyframes rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
 }
 .menu button:hover,
 .menu button:focus-visible {
@@ -387,8 +414,14 @@ button {
   opacity: 1;
 }
 .compact .handle::after {
-  background: #7d878b;
-  opacity: 0.75;
+  width: 8px;
+  background: #1b6fd0;
+  box-shadow: 0 0 0 2px var(--board);
+  opacity: 1;
+}
+.compact .handle.h::after {
+  width: 34px;
+  height: 8px;
 }
 .grip {
   position: absolute;
@@ -570,6 +603,14 @@ button {
 .traynote {
   font-size: 13px;
 }
+/* On one line whatever the font, or the tray grows and the board jumps. */
+.traynote {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .gear {
   width: 36px;
   height: 36px;
@@ -618,18 +659,115 @@ button {
   display: none;
 }
 .compact .notice {
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+.compact .notice button {
+  margin: -9px -11px -9px 0;
+  padding: 12px;
+}
+.compact.writing .notice {
   top: 20px;
   bottom: auto;
+}
+/* A finger hides what is under it, so the label rides above. */
+.compact .carried {
+  transform: translate(-50%, calc(-100% - 30px));
+}
+.compact.cramped.app {
+  flex-direction: column;
+}
+.compact.cramped .panel {
+  flex: 1;
+}
+.compact.cramped .wall {
+  flex: none;
+  height: auto;
+  margin-top: 10px;
+}
+.compact.cramped .mount {
+  width: calc(100% - 6px) !important;
+}
+.compact.cramped .frame {
+  display: none;
+}
+.compact.cramped .tray {
+  margin: 0;
+  border-radius: 6px;
 }
 .panel {
   flex: 1;
   min-height: 0;
-  padding: 14px;
+  padding: 10px 11px calc(10px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   overflow: auto;
+}
+.space {
+  display: flex;
+  flex: none;
+  width: 100%;
+  max-width: 640px;
+  border-radius: 9px;
+  background: var(--board);
+  box-shadow: 0 1px 2px #1b2a2c40;
+}
+.space button {
+  border: 0;
+  background: none;
+}
+.words {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 0 10px 14px;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  text-align: left;
+}
+.words .hand {
+  color: var(--ink);
+  font-size: 20px;
+}
+.words b.hand {
+  font-size: 24px;
+}
+.blank {
+  color: #586468;
+  font-size: 16px;
+}
+.more-button {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+}
+.composerbar {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 640px;
+}
+.fields {
+  display: flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: #1b2a2c26;
+}
+.fields button {
+  min-width: 68px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font-weight: 600;
+}
+.fields button[aria-pressed="true"] {
+  background: var(--board);
+  box-shadow: 0 1px 2px #1b2a2c40;
 }
 .panel .primary {
   height: 44px;
@@ -664,9 +802,29 @@ button {
     height: auto;
   }
   .compact .panel {
-    flex: 0 0 236px;
-    padding: 12px 12px 12px 4px;
-    justify-content: center;
+    flex: 0 0 216px;
+    padding: 8px calc(8px + env(safe-area-inset-right)) 8px 4px;
+  }
+  .menu.low {
+    max-width: 300px;
+    margin-right: 0;
+  }
+  .compact.cramped.app {
+    flex-direction: row;
+  }
+  .compact.cramped .wall {
+    flex: 0 0 250px;
+    align-self: start;
+  }
+  .compact.cramped .people {
+    display: none;
+  }
+  .fields button {
+    min-width: 48px;
+    padding: 0 9px;
+  }
+  .composerbar .primary {
+    padding: 0 12px;
   }
 }
 
@@ -967,6 +1125,13 @@ a.primary,
   }
   .invite select {
     flex: 1;
+  }
+}
+/* iPhones zoom into any field with smaller text. */
+@media (pointer: coarse) {
+  input,
+  select {
+    font-size: 16px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
