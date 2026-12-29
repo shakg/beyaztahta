@@ -27,8 +27,9 @@ import {
 import { caretAt, layout } from "./fit";
 import { Frame, type Focus } from "./Frame";
 import { DeleteIcon, EraseIcon, GripIcon, LineIcon, TitleIcon } from "./icons";
-import { InkFilter, Writing, stroke, swipe } from "./Ink";
+import { InkFilter } from "./Ink";
 import { useLive, type Op } from "./live";
+import { Stroke, Surface } from "./Surface";
 import { Tray } from "./Tray";
 import { useCompact, useVisibleArea } from "./useCompact";
 import type { Session, User } from "./api";
@@ -339,61 +340,18 @@ export function Board(p: { id: string; user: User; session: Session; onSessionCh
   }
 
   const surface = (
-    <>
-      <svg className="smudges" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-        {doc?.smudges.map((s, i) => (
-          <path key={i} className={s.color} d={swipe(`${s.x}/${s.y}`, s.x, s.y, s.w, s.h)} />
-        ))}
-      </svg>
-      <svg className="lines" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-        {view?.lines.map(({ line, rect }) => (
-          <path
-            key={line.id}
-            className={`drawn ${line.color}`}
-            pathLength={1}
-            d={
-              line.dir === "v"
-                ? stroke(line.id, "v", line.pos, rect.y + 7, rect.h - 14)
-                : stroke(line.id, "h", rect.x + 7, line.pos, rect.w - 14)
-            }
-          />
-        ))}
-        {ghost && menuCell && (
-          <path
-            className={`ghost ${color}`}
-            d={
-              ghost === "v"
-                ? stroke("ghost", "v", menuCell.rect.x + menuCell.rect.w / 2, menuCell.rect.y + 7, menuCell.rect.h - 14)
-                : stroke("ghost", "h", menuCell.rect.x + 7, menuCell.rect.y + menuCell.rect.h / 2, menuCell.rect.w - 14)
-            }
-          />
-        )}
-      </svg>
-      {view?.cells.map(({ cell, rect }) => {
-        const mine = editing?.id === cell.id ? editing.field : undefined;
-        const l = layout(cell, rect, mine === "title");
-        const box = (b: Rect) => ({ left: b.x, top: b.y, width: b.w, height: b.h });
-        return (
-          <div key={cell.id}>
-            {(cell.title || mine === "title") && (
-              <div className="block title" style={box(l.title)}>
-                {cell.title && <Writing {...cell.title} size={l.title.size} seed={`${cell.id}t`} />}
-                {cell.title && (
-                  <svg className="underline" aria-hidden="true">
-                    <path className={cell.title.color} d={stroke(cell.id, "h", 2, 8, l.underline, 4)} />
-                  </svg>
-                )}
-                {mine === "title" && editor(l.title)}
-              </div>
-            )}
-            <div className="block" style={box(l.text)}>
-              {cell.text && <Writing {...cell.text} size={l.text.size} seed={cell.id} />}
-              {mine === "text" && editor(l.text)}
-            </div>
-          </div>
-        );
-      })}
-    </>
+    <Surface view={view} smudges={doc?.smudges} editing={editing} editor={editor}>
+      {ghost && menuCell && (
+        <Stroke
+          seed="ghost"
+          dir={ghost}
+          pos={ghost === "v" ? menuCell.rect.x + menuCell.rect.w / 2 : menuCell.rect.y + menuCell.rect.h / 2}
+          rect={menuCell.rect}
+          color={color}
+          ghost
+        />
+      )}
+    </Surface>
   );
 
   const overlay = (scale: number) => (
