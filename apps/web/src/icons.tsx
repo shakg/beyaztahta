@@ -55,6 +55,11 @@ export const PencilIcon = () => (
     <path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500" />
   </Icon>
 );
+export const HistoryIcon = () => (
+  <Icon>
+    <path d="M4 4v5h5M4.500 9A8.500 8.500 0 1 1 3.500 13M12 8v4.500l3 2" />
+  </Icon>
+);
 export const ExportIcon = () => (
   <Icon>
     <path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M4 20h16" />

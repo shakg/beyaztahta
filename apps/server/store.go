@@ -68,6 +68,17 @@ CREATE TABLE IF NOT EXISTS visits (
 	PRIMARY KEY (user_id, board_id)
 );
 CREATE INDEX IF NOT EXISTS visits_board ON visits(board_id);
+-- Who wrote and erased what, for the board's owner. See activity.go.
+CREATE TABLE IF NOT EXISTS activity (
+	id       TEXT PRIMARY KEY,
+	board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+	user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	at       BIGINT NOT NULL,
+	kind     TEXT NOT NULL,
+	before   TEXT NOT NULL,
+	after    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS activity_board ON activity(board_id, at, id);
 CREATE TABLE IF NOT EXISTS imports (
 	source TEXT PRIMARY KEY,
 	at     TIMESTAMPTZ NOT NULL DEFAULT now()

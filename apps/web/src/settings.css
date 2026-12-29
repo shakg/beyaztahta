@@ -165,6 +165,40 @@ dialog:has(> .sheet > .settings) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.settings .activity li {
+  align-items: baseline;
+  gap: 14px;
+}
+.settings .activity time {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #586468;
+}
+.settings .activity :is(del, ins) {
+  display: block;
+  max-height: 11em;
+  margin-top: 6px;
+  padding: 6px 10px;
+  overflow-y: auto;
+  border-radius: 6px;
+  background: #fbecec;
+  color: #7d1a1f;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: pre-wrap;
+}
+.settings .activity ins {
+  background: #e8f3ea;
+  color: #1b5428;
+}
+.settings .activity .to {
+  display: block;
+  margin-top: 6px;
+}
+.settings .older {
+  margin-top: 14px;
+}
 .settings .boards {
   margin: 0 -10px;
 }
